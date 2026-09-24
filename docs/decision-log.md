@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.3, approved.
+**Status:** v0.4, approved.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -298,6 +298,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Reasoning:** "CLK-04 is critical, but I don't see a big set of tests: either it exists or it doesn't."
 - **Result:** CLK-04 moved to Critical. The strategy records that depth of checking depends on the nature of the rule as well as the priority. One extra application instance with test mode off (a separate Docker Compose profile) serves this check.
 - **Note:** the earlier table listed 31 of the 55 requirements. The AI placed the other 24 in the strategy draft; this placement awaits the lead's review.
+- **Amended by DEC-40:** CLK-07 is placed in the High tier.
 - **Affects:** `docs/test-strategy.md` section 2.
 
 ### DEC-34. Oversight of AI work
@@ -350,7 +351,8 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **AI recommended:** (c) for the fractions, because it matches what a person sees on a clock. It also keeps every boundary unambiguous: rounding to the nearest second would turn 19:59:59.6 into 20:00:00 and reject it, although the clock still shows 19:59:59. The AI recommended (e), because the source of the time (CLK-01) and its resolution are checked in different ways and a requirement is one statement.
 - **Lead decided:** whole seconds everywhere (b), fractions discarded (c), written as a new requirement (e). The reference list of critical cases is changed so that every boundary pair differs by one second.
 - **Reasoning:** for seconds: "Seconds are more practical: less noticeable to a person." For the new requirement: "A new requirement; it is general." The choice between (c) and (d) was accepted from the AI without comment, so the reasoning above is the AI's.
-- **Consequences:** spec v1.2 (CLK-07, a time resolution row in section 4, boundary times written with seconds in LOAN-11, GRM-03 and GRM-05); `docs/critical-cases.md` v0.2. The test strategy still has to be updated.
+- **Risk tier of CLK-07:** options (a) Critical, with every boundary checked from both sides; (b) High, with one positive and one or two negative cases; (c) Indirect, not tested on its own. The AI recommended (b): all Critical boundaries are already checked in whole seconds, and "discard, not round" is the only new logic, so it needs a pair of checks. With (c) that logic would stay unchecked, because tests would set only whole seconds; (a) would be excessive for a single rule. Cost of (b): the test-only clock endpoint must accept fractions of a second. **Lead decided:** (b). **Reasoning:** "B will be enough."
+- **Consequences:** spec v1.2 (CLK-07, a time resolution row in section 4, boundary times written with seconds in LOAN-11, GRM-03 and GRM-05) and v1.3 ("00:00" written as "00:00:00" in OVD-03 and OVD-06, at the lead's request); `docs/critical-cases.md` v0.2; `docs/test-strategy.md` v0.2 (CLK-07 in the High tier, a CLK-07 check, second-level boundary examples, the clock endpoint accepts fractions of a second).
 - **Affects:** CLK-07, LOAN-11, GRM-03, GRM-05, OVD-02, section 4 of the spec.
 
 ---
@@ -378,7 +380,7 @@ These are the moments where the lead's decision differed from the AI's recommend
 
 ## 4. Assumptions proposed by the AI and accepted without objection
 
-The AI stated these as consequences of earlier decisions and asked the lead to object if they disagreed. The lead did not object. They are recorded here so they are not mistaken for explicit decisions. The lead reviewed this section at v0.3 and confirmed the assumptions up to the placement of risk tiers. The last two items were added by the AI at v0.3 and are not yet confirmed separately.
+The AI stated these as consequences of earlier decisions and asked the lead to object if they disagreed. The lead did not object. They are recorded here so they are not mistaken for explicit decisions. The lead reviewed this section and confirmed the assumptions below.
 
 - "Cannot be interrupted" means no pause and no early finish (DEC-10).
 - A session in progress is not interrupted when the reader is downgraded (DEC-17).
@@ -391,7 +393,6 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - The first batch is the GRM group, and test runs are sequential by default. Both were proposed by the AI in the strategy draft.
 - The placement of 24 requirements in risk tiers (DEC-33).
 - In the reference list, the boundary sides are one second apart, and times that are not boundaries are written with zero seconds (DEC-40). Added by the AI while updating the list.
-- In the spec, OVD-03 and OVD-06 still write "00:00" without seconds; the meaning is the same as 00:00:00 (DEC-40). Left as it was, to be aligned at the next edit of the spec.
 
 ---
 
@@ -400,6 +401,5 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - Whether defects are deliberately seeded in the app, and how they are documented (postponed until tests exist, DEC-35).
 - CI pipeline and quality gates.
 - Tooling for API and UI tests, and the size of the reader pool.
-- The risk tier of CLK-07, and the update of the test strategy for DEC-40 (to be settled when the strategy is updated).
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
