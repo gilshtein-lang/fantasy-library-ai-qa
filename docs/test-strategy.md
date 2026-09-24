@@ -1,6 +1,6 @@
 # Test Strategy
 
-**Status:** DRAFT v0.1, not yet approved.
+**Status:** v0.2, approved.
 
 A short strategy for verifying the Fantasy Library against `docs/spec.md`. Decisions behind it are recorded in `docs/decision-log.md`. CI, quality gates and defect seeding are out of this version (see section 6).
 
@@ -21,7 +21,7 @@ Functional correctness matters more than interface depth. Rules and boundaries a
 | Priority | Requirements | Depth |
 |---|---|---|
 | **Critical** | GRM-01, GRM-02, GRM-03, GRM-04, GRM-05, GRM-07, GRM-10, LOAN-02, LOAN-11, OVD-01 to OVD-05, OVD-07, LVL-05, LVL-06, AUTH-05, AUTH-06, CLK-04 | Every boundary from both sides; positive and negative cases |
-| **High** | LOAN-01, LOAN-03, LOAN-04, LOAN-06, LOAN-07, LOAN-08, LOAN-12, LOAN-13, GRM-06, GRM-08, GRM-09, OVD-06, CAT-03, CAT-04, LVL-03, LVL-07, CLK-03, CLK-05, CLK-06 | One positive case and one or two negative cases |
+| **High** | LOAN-01, LOAN-03, LOAN-04, LOAN-06, LOAN-07, LOAN-08, LOAN-12, LOAN-13, GRM-06, GRM-08, GRM-09, OVD-06, CAT-03, CAT-04, LVL-03, LVL-07, CLK-03, CLK-05, CLK-06, CLK-07 | One positive case and one or two negative cases |
 | **Normal** | AUTH-02 to AUTH-04, CAT-01, CAT-02, CAT-05, CAT-06, LVL-01, LVL-02, LVL-04, LOAN-09 | A "works" check and one negative case |
 | **Indirect** | AUTH-01, CLK-01, CLK-02, LOAN-05, LOAN-10, OVD-08 | Not tested on their own: setup, design review, or asserted inside other tests (every negative test checks that a reason is stated, LOAN-10) |
 
@@ -31,7 +31,8 @@ The depth depends on the nature of the rule, not only on its priority. A binary 
 
 ## 3. Test levels
 
-- **API tests** carry all rules and boundaries. Time-dependent boundaries (for example 09:59, 10:00, 17:00, 17:01, 20:00) are checked by setting the reader's clock.
+- **API tests** carry all rules and boundaries. Time-dependent boundaries (for example 09:59:59, 10:00:00, 17:00:00, 17:00:01, 20:00:00) are checked by setting the reader's clock. The two sides of a boundary differ by one second (CLK-07).
+- **CLK-07** is checked with a time that carries fractions of a second: for example, 17:00:00.9 is treated as 17:00:00 and a session start is accepted, while 17:00:01.0 is rejected.
 - **UI tests** cover only 3 to 5 end-to-end flows: login, borrowing a book, a rejection with the reason shown on the page, a grimoire session, and returning a book. UI tests do not repeat boundary checks.
 - **One concurrency test** (GRM-10): two simultaneous session requests for the same grimoire, exactly one succeeds.
 - **One extra application instance with test mode off,** started by a separate Docker Compose profile, used only to check CLK-04. It is one instance for the whole run, not one per worker.
@@ -41,7 +42,7 @@ The depth depends on the nature of the rule, not only on its priority. A binary 
 ## 4. Test data and environment
 
 - The application and PostgreSQL run in Docker Compose.
-- **Time:** in test mode every reader has their own clock, set through a test-only endpoint. Rules receive the time as a parameter; only its source differs. Tests with two readers on one grimoire (GRM-05, GRM-10) set both clocks to the same time.
+- **Time:** in test mode every reader has their own clock, set through a test-only endpoint. The endpoint must accept a time with fractions of a second, so that CLK-07 can be checked; its exact format is decided at API design. Rules receive the time as a parameter; only its source differs. Tests with two readers on one grimoire (GRM-05, GRM-10) set both clocks to the same time.
 - **Users:** a script creates a pool of readers (spread across the three levels) and librarians in advance. The script uses the application's own password-hashing function. Each test takes its own reader from the pool and uses it once. The application has no endpoint for creating users.
 - **Books and grimoires:** each test creates its own through the librarian API (CAT-03), with unique titles. Assertions look up items by title and never rely on counts of catalog records.
 - **Clean state between runs:** the database is recreated before each run (in CI it is new every time; locally `docker compose down -v`). If the pool is exhausted, the run fails with a clear message. The pool is sized with a reserve.
@@ -91,3 +92,10 @@ The AI writes the entries from the lead's corrections, and the lead confirms the
 - Deliberately seeded defects (to be decided once tests exist)
 - Tooling for API and UI tests, and the size of the reader pool
 - Format of the release summary
+
+---
+
+## 7. Change history
+
+- **v0.2:** time is evaluated in whole seconds (CLK-07, decision DEC-40 in `docs/decision-log.md`). CLK-07 placed in the High tier; boundary examples in section 3 written with seconds; a check of CLK-07 added; the time-setting endpoint must accept fractions of a second. Status updated to approved.
+- **v0.1:** first draft, approved by the lead.
