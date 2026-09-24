@@ -1,6 +1,6 @@
 # Fantasy Library: Specification
 
-**Status:** v1.0, approved by the QA Lead.
+**Status:** v1.1, pending the QA Lead's review. Changes since v1.0 are listed in section 7.
 
 This document is the single source of truth for the application. The application is built from it, and AI-generated test design is derived from it. Every requirement is one verifiable statement with a unique ID.
 
@@ -45,7 +45,7 @@ The Fantasy Library is a small library application set in a fantasy world. Reade
 | **Block** | The state of a reader with at least one overdue loan. |
 | **Session** | A timed reading of a grimoire in the reading hall. |
 | **Hall hours** | The opening hours of the reading hall. |
-| **Now** | The current time as reported by the application clock (see CLK). |
+| **Now** | The current time of the reader who performs the action, as reported by the application clock (see CLK). |
 
 ---
 
@@ -157,11 +157,12 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 ### CLK: Controllable clock (test mode)
 
-- **CLK-01.** The application obtains Now only from a single clock component. No other part of the code reads the system time directly.
+- **CLK-01.** The application obtains Now only from a single clock component, which supplies the time for the acting reader. No other part of the code reads the system time directly.
 - **CLK-02.** Test mode is enabled only through an environment variable. It is off by default.
-- **CLK-03.** In test mode, an endpoint exists that sets the current time of the application clock. After being set, the time stays fixed until it is set again.
-- **CLK-04.** Outside test mode, this endpoint does not exist and the clock cannot be changed.
+- **CLK-03.** In test mode, an endpoint exists that sets the clock of a given reader. After being set, that reader's time stays fixed until it is set again. A reader whose clock was never set uses the real time.
+- **CLK-04.** Outside test mode, this endpoint does not exist and no clock can be changed. All readers use the real time.
 - **CLK-05.** All dates and hall hours are evaluated in one fixed time zone configured for the application.
+- **CLK-06.** In test mode, every rule is evaluated using the clock of the reader who performs the action. This includes the time until which a grimoire is busy (GRM-05): it is compared with the requesting reader's time.
 
 ---
 
@@ -171,3 +172,10 @@ All numbers live here. Requirements refer to this table rather than repeating th
 - **A-02.** Grimoire sessions are not counted in the books-on-loan limit.
 - **A-03.** The due date is calculated in calendar days, not in 24-hour intervals.
 - **A-04.** Reader and librarian accounts, and the initial catalog, are created by test data setup, not through the application.
+
+---
+
+## 7. Change history
+
+- **v1.1:** the clock is per reader instead of per application (decision DEC-30 in `docs/decision-log.md`). CLK-01, CLK-03 and CLK-04 amended, CLK-06 added, glossary term "Now" amended.
+- **v1.0:** first approved version.
