@@ -1,6 +1,6 @@
 # Reference List of Critical Cases
 
-**Status:** DRAFT v0.1, not yet approved.
+**Status:** v0.2, approved.
 
 ## Purpose and rules
 
@@ -10,11 +10,11 @@ This list is a completeness check for the AI's test design (see `docs/test-strat
 - Every case is tied to a requirement ID and to a number in the parameters table of the spec.
 - The list covers the **Critical** requirements only.
 - The list can only grow. Each addition is recorded in the intervention log.
-- One row may become one or two tests. Rows with "/" hold a boundary pair, one side on each side of the boundary.
+- One row may become one or two tests. Rows with "/" hold a boundary pair, one side on each side of the boundary. Boundary pairs differ by one second (CLK-07).
 
-**Conventions.** Times are hall-local times, set through the acting reader's clock. Unless a row says otherwise: the reader has no overdue loans, the grimoire is free, copies are available, and the time is 12:00. In tests with two readers, both clocks are set to the same time (CLK-06).
+**Conventions.** Times are hall-local times in whole seconds, set through the acting reader's clock. Unless a row says otherwise: the reader has no overdue loans, the grimoire is free, copies are available, and the time is 12:00:00. In tests with two readers, both clocks are set to the same time (CLK-06).
 
-**Parameters used.** Limits 2 / 5 / 10 books; terms 7 / 14 / 21 days (Apprentice / Mage / Archmage); session 3 hours; hall hours 10:00 to 20:00; latest session start 17:00; 2 copies per ordinary book.
+**Parameters used.** Limits 2 / 5 / 10 books; terms 7 / 14 / 21 days (Apprentice / Mage / Archmage); session 3 hours; hall hours 10:00 to 20:00; latest session start 17:00:00; 2 copies per ordinary book.
 
 ---
 
@@ -25,18 +25,18 @@ This list is a completeness check for the AI's test design (see `docs/test-strat
 | CC-01 | GRM-01 | An Apprentice starts a session | Rejected: level too low | Apprentice has no access |
 | CC-02 | GRM-01 | A Mage starts a session | Accepted | Mage has access |
 | CC-03 | GRM-01 | An Archmage starts a session | Accepted | Archmage has access |
-| CC-04 | GRM-02 | A Mage starts a session at 12:00 | The session ends at 15:00 | Session length 3 h |
+| CC-04 | GRM-02 | A Mage starts a session at 12:00:00 | The session ends at 15:00:00 | Session length 3 h |
 | CC-05 | GRM-02 | Look for any way to end, pause or shorten an active session | No such operation exists | No "finish" action |
-| CC-06 | GRM-03 | A Mage starts a session at 09:59 | Rejected: hall closed | Opening 10:00 |
-| CC-07 | GRM-03 | A Mage starts a session at 10:00 | Accepted | Opening 10:00 |
-| CC-08 | GRM-03 | A Mage starts a session at 17:00 | Accepted | Closing 20:00 minus 3 h |
-| CC-09 | GRM-03 | A Mage starts a session at 17:01 | Rejected; the message explains that a session cannot be interrupted or shortened | Latest start 17:00 |
-| CC-10 | GRM-03 | A Mage starts a session at 20:00 | Rejected | Closing 20:00 |
-| CC-11 | GRM-04, GRM-05 | Mage A starts a session on grimoire G1 at 12:00. Mage B tries G1 at 12:01 | B rejected; the message states 15:00 | One reader per grimoire |
-| CC-12 | GRM-04, GRM-05 | Same setup. Mage B tries G1 at 14:59 | B rejected; the message states 15:00 | A's session ends at 15:00 |
-| CC-13 | GRM-05 | Same setup. Mage B tries G1 at 15:00 | Accepted | Free from the exact end moment |
-| CC-14 | GRM-04 | Same setup. Mage B tries a different grimoire G2 at 12:01 | Accepted | The limit is per grimoire |
-| CC-15 | GRM-03, GRM-05 | Mage A starts G1 at 14:00 (ends 17:00). Mage B tries G1 at 16:59 / 17:00 | 16:59 rejected as busy; 17:00 accepted | Grimoire free at 17:00; latest start 17:00 |
+| CC-06 | GRM-03 | A Mage starts a session at 09:59:59 | Rejected: hall closed | Opening 10:00:00 |
+| CC-07 | GRM-03 | A Mage starts a session at 10:00:00 | Accepted | Opening 10:00:00 |
+| CC-08 | GRM-03 | A Mage starts a session at 17:00:00 | Accepted | Closing 20:00:00 minus 3 h |
+| CC-09 | GRM-03 | A Mage starts a session at 17:00:01 | Rejected; the message explains that a session cannot be interrupted or shortened | Latest start 17:00:00 |
+| CC-10 | GRM-03 | A Mage starts a session at 20:00:00 | Rejected | Closing 20:00:00 |
+| CC-11 | GRM-04, GRM-05 | Mage A starts a session on grimoire G1 at 12:00:00. Mage B tries G1 at 12:01:00 | B rejected; the message states 15:00:00 | One reader per grimoire |
+| CC-12 | GRM-04, GRM-05 | Same setup. Mage B tries G1 at 14:59:59 | B rejected; the message states 15:00:00 | A's session ends at 15:00:00 |
+| CC-13 | GRM-05 | Same setup. Mage B tries G1 at 15:00:00 | Accepted | Free from the exact end moment |
+| CC-14 | GRM-04 | Same setup. Mage B tries a different grimoire G2 at 12:01:00 | Accepted | The limit is per grimoire |
+| CC-15 | GRM-03, GRM-05 | Mage A starts G1 at 14:00:00 (ends 17:00:00). Mage B tries G1 at 16:59:59 / 17:00:00 | 16:59:59 rejected as busy; 17:00:00 accepted | Grimoire free at 17:00:00; latest start 17:00:00 |
 | CC-16 | GRM-07, OVD-05 | A Mage with an overdue loan starts a session | Rejected: blocked | Block covers sessions |
 | CC-17 | GRM-07, OVD-07 | The same Mage returns the overdue book, then starts a session | Accepted | Block lifted |
 | CC-18 | GRM-07, OVD-03 | A Mage whose only loan is due today starts a session | Accepted | Not overdue until the next day |
@@ -50,10 +50,10 @@ This list is a completeness check for the AI's test design (see `docs/test-strat
 | CC-21 | LOAN-02 | A Mage with 4 books borrows / with 5 books borrows | 5th accepted / 6th rejected; the message states the limit 5 | Limit 5 |
 | CC-22 | LOAN-02 | An Archmage with 9 books borrows / with 10 books borrows | 10th accepted / 11th rejected; the message states the limit 10 | Limit 10 |
 | CC-23 | LOAN-02 | An Apprentice at the limit returns one book, then borrows again | Accepted | Only open loans count |
-| CC-24 | LOAN-11 | A reader borrows at 09:59 | Rejected; the message states the hall hours | Opening 10:00 |
-| CC-25 | LOAN-11 | A reader borrows at 10:00 | Accepted | Opening 10:00 |
-| CC-26 | LOAN-11 | A reader borrows at 19:59 | Accepted | Closing 20:00 |
-| CC-27 | LOAN-11 | A reader borrows at 20:00 | Rejected | Closing 20:00 |
+| CC-24 | LOAN-11 | A reader borrows at 09:59:59 | Rejected; the message states the hall hours | Opening 10:00:00 |
+| CC-25 | LOAN-11 | A reader borrows at 10:00:00 | Accepted | Opening 10:00:00 |
+| CC-26 | LOAN-11 | A reader borrows at 19:59:59 | Accepted | Closing 20:00:00 |
+| CC-27 | LOAN-11 | A reader borrows at 20:00:00 | Rejected | Closing 20:00:00 |
 
 ## OVD: Due date, overdue and block
 
@@ -61,16 +61,16 @@ In these rows, D is the borrow date. The reader's own status (CAT-06) shows the 
 
 | ID | Req | Case | Expected | Basis |
 |---|---|---|---|---|
-| CC-28 | OVD-01, OVD-02 | An Apprentice borrows on D. Check status on D+7 at 23:59 / D+8 at 00:00 | Not overdue and not blocked / overdue and blocked | Term 7 days |
-| CC-29 | OVD-01, OVD-02 | A Mage borrows on D. Check status on D+14 at 23:59 / D+15 at 00:00 | Not overdue / overdue and blocked | Term 14 days |
-| CC-30 | OVD-01, OVD-02 | An Archmage borrows on D. Check status on D+21 at 23:59 / D+22 at 00:00 | Not overdue / overdue and blocked | Term 21 days |
-| CC-31 | OVD-02 | An Archmage borrows on 25 Dec 2026. Check status on 15 Jan 2027 at 23:59 / 16 Jan at 00:00 | Not overdue / overdue | Due date crosses month and year (21 days) |
+| CC-28 | OVD-01, OVD-02 | An Apprentice borrows on D. Check status on D+7 at 23:59:59 / D+8 at 00:00:00 | Not overdue and not blocked / overdue and blocked | Term 7 days |
+| CC-29 | OVD-01, OVD-02 | A Mage borrows on D. Check status on D+14 at 23:59:59 / D+15 at 00:00:00 | Not overdue / overdue and blocked | Term 14 days |
+| CC-30 | OVD-01, OVD-02 | An Archmage borrows on D. Check status on D+21 at 23:59:59 / D+22 at 00:00:00 | Not overdue / overdue and blocked | Term 21 days |
+| CC-31 | OVD-02 | An Archmage borrows on 25 Dec 2026. Check status on 15 Jan 2027 at 23:59:59 / 16 Jan at 00:00:00 | Not overdue / overdue | Due date crosses month and year (21 days) |
 | CC-32 | OVD-02 | An Apprentice borrows on 25 Feb 2028 and another on 25 Feb 2027 | Due dates 3 Mar 2028 and 4 Mar 2027 | Leap day, 7 days |
 | CC-33 | OVD-04 | A reader with an overdue loan borrows a new book | Rejected; the message states the reason | Block covers borrowing |
 | CC-34 | OVD-03, OVD-04 | A reader whose only loan is due today borrows a new book | Accepted | Not overdue until the next day |
 | CC-35 | OVD-07 | A reader with two overdue loans returns one, then tries to borrow | Rejected: still blocked | Block stays while any loan is overdue |
 | CC-36 | OVD-07 | The same reader returns the second overdue loan, then borrows | Accepted | Block lifted with the last one |
-| CC-37 | OVD-01, OVD-03 | Return on the due date at 23:59 / return on the next day at 00:00 | Accepted, reader never blocked / accepted, reader blocked until that moment | Return allowed to the end of the due date |
+| CC-37 | OVD-01, OVD-03 | Return on the due date at 23:59:59 / return on the next day at 00:00:00 | Accepted, reader never blocked / accepted, reader blocked until that moment | Return allowed to the end of the due date |
 
 ## LVL: Downgrade
 
@@ -135,5 +135,11 @@ These run against the extra application instance started with test mode off.
 
 ## Observations from drafting
 
-- **Time precision is not specified.** The spec gives boundaries in whole minutes (17:00 accepted, 17:01 rejected; 19:59 accepted, 20:00 rejected) but does not say what happens at a time such as 17:00:30. Until this is decided, tests use whole minutes only.
 - **CC-05** depends on how the API is designed: it checks that no operation for ending or pausing a session is offered.
+
+---
+
+## Change history
+
+- **v0.2:** time is evaluated in whole seconds (CLK-07, decision DEC-40 in `docs/decision-log.md`). Boundary times rewritten with seconds, one-second differences on each side of every boundary. No case added or removed. The observation about time precision removed. Status updated to approved.
+- **v0.1:** first draft, approved by the lead.
