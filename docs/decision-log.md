@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.4, approved.
+**Status:** v0.5, approved.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -57,6 +57,10 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-38 | Reference list of critical cases | AI drafts; lead approves and adds some | AI drafts; lead approves; adding is optional | Different |
 | DEC-39 | Format of the intervention log | CSV | CSV | Same |
 | DEC-40 | Time resolution | Compare to the second; discard fractions; new requirement | Whole seconds everywhere, fractions discarded; new general requirement CLK-07 | Same; the lead widened it to a general rule |
+| DEC-41 | Application logging | One JSON line per request, including Now | Same | Same |
+| DEC-42 | Project structure | Thin endpoints, rules as plain functions | Same | Same |
+| DEC-43 | Storage of copies | A number of copies in the catalog, no table of copies | Same | Same |
+| DEC-44 | Access to the database | SQLAlchemy, synchronous | Same | Same |
 
 ---
 
@@ -355,6 +359,46 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Consequences:** spec v1.2 (CLK-07, a time resolution row in section 4, boundary times written with seconds in LOAN-11, GRM-03 and GRM-05) and v1.3 ("00:00" written as "00:00:00" in OVD-03 and OVD-06, at the lead's request); `docs/critical-cases.md` v0.2; `docs/test-strategy.md` v0.2 (CLK-07 in the High tier, a CLK-07 check, second-level boundary examples, the clock endpoint accepts fractions of a second).
 - **Affects:** CLK-07, LOAN-11, GRM-03, GRM-05, OVD-02, section 4 of the spec.
 
+### DEC-41. Application logging
+- **Course of the decision:** while the lead was approving the outline of the design document, the lead asked about logs, which the AI had left out. The AI took this to mean application logs; logs of tests and CI belong to the CI decision.
+- **Options:** (a) standard server logs only; (b) one JSON line per request with the acting user, the endpoint, the outcome and the value of Now the application used; (c) detailed logs that trace the internal steps of the rules.
+- **AI recommended:** (b). With a clock for each reader, a rejection at 17:00:01 is easy to misread unless the log shows which time the application used, and this helps to classify a failure as a product bug, a test defect or an environment issue. It needs one layer of code. (a) does not show Now; (c) is too much code.
+- **Lead decided:** (b).
+- **Reasoning:** the lead gave none beyond the choice; the AI's reasoning above was accepted.
+- **Constraints:** passwords and tokens are never logged. Logging is not in the spec and is not tested (Indirect). The exact fields are fixed after the sections on response format and on time.
+- **Affects:** `docs/design.md` section 6.
+
+### DEC-42. Project structure
+- **Options:** (a) thin endpoints and a separate module of rule functions that have no database access; (b) three layers: endpoints, services, repositories; (c) a few large files without a separate layer of rules.
+- **AI recommended:** (a). The strategy says rules receive time as a parameter and only its source differs, and functions without database access are built exactly that way. They are easy to read next to the spec. (b) adds a repository layer that gives little at this size; (c) mixes rules with queries and makes a requirement hard to trace.
+- **Lead decided:** (a).
+- **Reasoning:** "I think A is enough."
+- **Follow-up from the lead:** the lead asked whether the individual clocks were taken into account. The AI answered with how the clock works in this structure: `clock.py` returns Now for the acting reader; the endpoint passes it to the rules, which know nothing about test mode; the test endpoint is registered only when test mode is on. While answering, the AI found a gap in the spec: a librarian has no clock, but CAT-04 depends on time (a grimoire in an active session cannot be removed). This is left as an open point in section 5 of the design document.
+- **Costs accepted:** the rules cannot guarantee GRM-10 alone, so the guarantee also comes from the database; endpoints get a little glue code that loads the data for the rules.
+- **Affects:** CLK-01 to CLK-07, GRM-10, `docs/design.md` section 1.
+
+### DEC-43. Storage of copies
+- **Options:** (a) a table with a row for every copy; (b) a number of copies in the catalog record, with availability counted as that number minus open loans; (c) as (b), plus a stored "available" counter.
+- **AI recommended:** (b). The spec never needs to tell copies apart, because LOAN-12 forbids two copies of one book for one reader. There are fewer tables, and locking the item's row serves both the last free copy of a book and two readers on one grimoire (GRM-10).
+- **Lead decided:** (b).
+- **Reasoning:** "B looks simpler."
+- **Accepted together with it:**
+  - a `clock_time` column in the users table (empty means real time), which follows from DEC-30;
+  - a unique login;
+  - the due date stored as a date without time (A-03);
+  - a partial unique index that allows one open loan per reader and item, as a safety net for LOAN-12.
+- **Costs accepted:** the application cannot say which copy a reader holds; availability is counted, not read; whether a grimoire is busy is not stored but found by comparing the end of the session with the Now of the reader who asks (CLK-06).
+- **Affects:** CAT-05, LOAN-12, LOAN-13, GRM-05, GRM-10, CLK-03, CLK-06, `docs/design.md` section 2.
+
+### DEC-44. Access to the database
+- **Options:** (a) SQLAlchemy in synchronous mode; (b) SQLAlchemy in asynchronous mode; (c) plain SQL without an ORM.
+- **AI recommended:** (a). Asynchronous code adds complexity and gives nothing at this load, and the row lock needed for GRM-10 is simpler in synchronous code. The models also serve as code that describes the tables.
+- **Lead decided:** (a).
+- **Reasoning:** the lead gave none beyond the choice; the AI's reasoning above was accepted.
+- **Assumption, accepted by the lead:** the tables are created from the models at application start, with no migrations, because the database is recreated before every run (test strategy, section 4). The lead wrote: "I accept the assumption; I agree with your description."
+- **Costs accepted:** an ORM layer to know; requests are served by threads, not by an event loop, which is enough at this size.
+- **Affects:** `docs/design.md` section 2.
+
 ---
 
 ## 3. Where the lead changed course
@@ -375,6 +419,8 @@ These are the moments where the lead's decision differed from the AI's recommend
 - **DEC-36:** asked for a lower threshold, which produced two different thresholds for the two steps.
 - **DEC-38:** dropped the AI's condition that the lead adds cases of their own.
 - **DEC-40:** noticed that the AI's proposal was one more rounding rule for one boundary, and asked for a general agreement on the resolution of time for the whole application.
+- **DEC-41:** asked about logs, which the AI had left out of the design outline.
+- **DEC-42:** asked whether the individual clocks were taken into account, which made the AI show how they work in the chosen structure and led to the gap about the librarian's time.
 
 ---
 
@@ -401,5 +447,6 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - Whether defects are deliberately seeded in the app, and how they are documented (postponed until tests exist, DEC-35).
 - CI pipeline and quality gates.
 - Tooling for API and UI tests, and the size of the reader pool.
+- The rest of the design document (`docs/design.md`): endpoints, response and error format, time and clocks (including the clock endpoint format and the time used for a librarian's actions, CAT-04), the fields of the log, concurrency, the minimal UI, Docker Compose, traceability.
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
