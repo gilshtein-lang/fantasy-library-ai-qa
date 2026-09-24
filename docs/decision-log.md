@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** DRAFT v0.1, not yet approved.
+**Status:** DRAFT v0.2, not yet approved.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -45,6 +45,17 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-26 | Repository and documents | Spec first, numbering by group | Same; English; GitHub | Same |
 | DEC-27 | Spec clarifications | Proposals on 6 of 8 points | See entry | Different on 1 point |
 | DEC-28 | Format of this log | Full entries plus summary table | Full entries plus summary table | Same |
+| DEC-29 | Scope of the test strategy | Short strategy now | Short strategy now | Same |
+| DEC-30 | Parallel tests and time | Data-reset endpoint, then a stack per worker | Clocks per reader; no stack per worker | Different |
+| DEC-31 | Test users | A test endpoint that creates users | A pool of users created in advance | Different |
+| DEC-32 | Split between API and UI tests | API for rules, 3 to 5 UI flows | Same | Same |
+| DEC-33 | Risk priorities | Three-tier table | Accepted; CLK-04 raised to Critical | Different |
+| DEC-34 | Oversight of AI work | Depth by risk priority | Same, reached gradually | Same |
+| DEC-35 | How confidence in AI is built | Measured; seeded defects later | Same | Same |
+| DEC-36 | Thresholds on the oversight ladder | 2 clean batches per step | 1 batch for step 0 to 1, 2 for step 1 to 2 | Different at first, then agreed |
+| DEC-37 | Automatic retries of failed tests | None | None | Same |
+| DEC-38 | Reference list of critical cases | AI drafts; lead approves and adds some | AI drafts; lead approves; adding is optional | Different |
+| DEC-39 | Format of the intervention log | CSV | CSV | Same |
 
 ---
 
@@ -192,6 +203,7 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 - **Options:** (a) a controllable clock with a test-mode endpoint that sets the time; (b) the real clock only.
 - **AI recommended:** (a). Testability is influenced by design. The test endpoint exists only when an environment variable enables it.
 - **Lead decided:** (a).
+- **Amended by DEC-30:** the clock is per reader, not per application.
 - **Affects:** CLK group.
 
 ### DEC-22. Authentication
@@ -250,6 +262,86 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **AI recommended:** full entries, because the log should show reasoning, not only results.
 - **Lead decided:** full entries plus a summary table.
 
+### DEC-29. Scope of the test strategy
+- **Context:** the lead asked what a test strategy would give us at this point.
+- **Options:** a short strategy now; or a skeleton of the application first.
+- **AI recommended:** a short strategy of one to two pages, because it settles decisions that affect the app (test data, test-only functions), the split between test levels, risk priorities and the lead's role. CI and quality gates are left for later.
+- **Lead decided:** a short strategy.
+- **Affects:** `docs/test-strategy.md`.
+
+### DEC-30. Parallel tests and time
+- **Course of the decision:** the AI first proposed a test-only endpoint that resets the data before tests. The lead asked how that works with parallel tests. The AI acknowledged it works only sequentially, and that the shared application clock (DEC-21) has the same problem. It proposed sequential runs and, if scale ever mattered, a separate application stack for each worker. The lead rejected the stacks and proposed a clock for each reader. The AI agreed this is stronger: a test moves only its own reader's time.
+- **Lead decided:** clocks per reader in test mode. No stack per worker. No reset of the whole database, because each test uses its own data. Tests run sequentially by default.
+- **Reasoning:** "I don't like the approach of a worker being a separate application instance. It would make the run very heavy. Test clocks can be created for each reader."
+- **Consequences:** tests with two readers on one grimoire set both clocks to the same time. The spec is updated (v1.1).
+- **Affects:** CLK-01, CLK-03, CLK-04, CLK-06.
+
+### DEC-31. Test users
+- **Options:** (a) a test-only endpoint that creates users; (b) tests write to PostgreSQL directly; (c) a pool of users created in advance by a script.
+- **AI recommended:** (a), trimmed to one endpoint after the lead asked how much complexity it would add.
+- **Lead decided:** (c), proposed by the lead: create the test users up front for all tests. Each test takes its own reader from the pool. Each test creates its own books and grimoires through the librarian API, with unique titles.
+- **Reasoning:** the lead asked how much (a) would complicate the code, then proposed (c); no further reasoning was given. The AI's arguments in favour: the application has no user-creation endpoint, AUTH-01 needs no exception, and the script reuses the application's password hashing.
+- **Costs accepted:** the pool can run out; the database must be recreated between runs; a test that needs a special state prepares it through the reader's clock.
+- **Affects:** AUTH-01, `docs/test-strategy.md` section 4.
+
+### DEC-32. Split between API and UI tests
+- **Options:** (a) all rules and boundaries through the API, and 3 to 5 end-to-end UI flows; (b) UI tests for every requirement group.
+- **AI recommended:** (a).
+- **Lead decided:** (a).
+- **Reasoning:** "Deep UI checking is not very important to us. Checking the functionality is more important, and it is better done at the API level."
+
+### DEC-33. Risk priorities
+- **AI proposed** a three-tier table (Critical, High, Normal) based on cost of error and on where AI most often errs: time boundaries, rule interactions and access rights.
+- **Lead's change:** CLK-04 belongs in Critical, but needs only a very small set of checks.
+- **Reasoning:** "CLK-04 is critical, but I don't see a big set of tests: either it exists or it doesn't."
+- **Result:** CLK-04 moved to Critical. The strategy records that depth of checking depends on the nature of the rule as well as the priority. One extra application instance with test mode off (a separate Docker Compose profile) serves this check.
+- **Note:** the earlier table listed 31 of the 55 requirements. The AI placed the other 24 in the strategy draft; this placement awaits the lead's review.
+- **Affects:** `docs/test-strategy.md` section 2.
+
+### DEC-34. Oversight of AI work
+- **Options:** (a) two gates: test design and go/no-go; (b) the lead approves everything; (c) depth of review follows risk priority.
+- **AI recommended:** (c).
+- **Lead decided:** (c) as the target, reached gradually.
+- **Reasoning:** "Variant 3 is the main target, but I have to gradually gain confidence that the AI works at a high level of quality."
+- **Affects:** `docs/test-strategy.md` section 5.
+
+### DEC-35. How confidence in AI is built
+- **Options:** (a) by the lead's judgement; (b) by measurement: an intervention log, a reference list of critical cases and thresholds set in advance; (c) (b) plus deliberately seeded defects.
+- **AI recommended:** (b) now, and (c) considered later once tests exist. The AI noted that its own claim of good work is not evidence.
+- **Lead decided:** (b) now; seeded defects postponed.
+- **Reasoning (AI's, accepted):** it gives evidence to show an employer without much work, and the seeding question does not depend on the present decision.
+
+### DEC-36. Thresholds on the oversight ladder
+- **Options:** 2, 3 or 5 clean batches per step.
+- **AI recommended:** 2 clean batches per step, so that the ladder is reachable within seven requirement groups.
+- **Lead's response:** "I would pick 2, but it will be very slow for me. Maybe 1 batch?"
+- **AI's revised proposal:** 1 clean batch for step 0 to 1 (only quick review of Normal is affected), 2 in a row for step 1 to 2 (High becomes sampling and the cost of error is higher). Any missed critical defect moves the stage down one step.
+- **Lead decided:** the revised proposal.
+- **Reasoning:** the threshold depends on the cost of the error.
+- **Affects:** `docs/test-strategy.md` section 5.
+
+### DEC-37. Automatic retries of failed tests
+- **Options:** (a) no retries; (b) one automatic retry, with tests that pass on retry marked as flaky.
+- **AI recommended:** (a), because the suite is small, stability comes from isolation, and flaky tests are wanted as a metric.
+- **Lead decided:** (a).
+- **Reasoning:** "I agree with your reasoning. I see no reason for failing tests if there is no bug."
+- **Consequence:** every failure is classified as a product bug, a test defect or an environment issue.
+
+### DEC-38. Reference list of critical cases
+- **Purpose:** a list checked against the AI's test design to verify completeness, prepared before the test design.
+- **Options:** (a) the lead writes it; (b) the AI drafts it and the lead reviews and approves.
+- **AI recommended:** (b), on the condition that the lead adds at least a few cases of their own.
+- **Lead decided:** (b), without the condition.
+- **Reasoning:** "Variant 2, but I don't consider it mandatory to add anything. I hope there will be no need."
+- **Safeguard:** each case is tied to a requirement ID and a number in the parameters table, so the lead checks it against the spec. The list can only grow, and additions are recorded in the intervention log.
+
+### DEC-39. Format of the intervention log
+- **Options:** (a) a Markdown table; (b) a CSV file, with metrics computed by a script.
+- **AI recommended:** (b).
+- **Lead decided:** (b).
+- **Reasoning:** "Agree with 2. Automatic calculation of the metric is very important."
+- **Affects:** `docs/interventions.csv`, the metrics script.
+
 ---
 
 ## 3. Where the lead changed course
@@ -264,6 +356,11 @@ These are the moments where the lead's decision differed from the AI's recommend
 - **DEC-20:** pointed out that Docker Compose can hold PostgreSQL too, which changed the AI's recommendation.
 - **DEC-23:** replaced the AI's request-and-approval workflow with self-service and a system that enforces the rules.
 - **DEC-27, point 8:** limited borrowing to hall hours, where the AI had proposed borrowing at any time.
+- **DEC-30:** rejected a separate application stack for each worker and proposed a clock for each reader instead.
+- **DEC-31:** proposed creating test users up front, replacing the AI's test-only endpoint.
+- **DEC-33:** raised CLK-04 to Critical while keeping its checks minimal.
+- **DEC-36:** asked for a lower threshold, which produced two different thresholds for the two steps.
+- **DEC-38:** dropped the AI's condition that the lead adds cases of their own.
 
 ---
 
@@ -277,12 +374,17 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - The due date is the borrow date plus the term, and the last return day is the due date itself (DEC-25).
 - A reader has at most one active session, and a session ends by itself after 3 hours (DEC-25).
 - Librarians have no level. Returning is allowed while blocked. Every rejection states its reason. Two simultaneous requests for one grimoire produce exactly one success. These four were added by the AI while writing the spec and flagged for review (DEC-26).
+- A reader whose clock was never set uses the real time (DEC-30, CLK-03). Added by the AI while updating the spec.
+- The oversight ladder steps, the definitions of a clean batch and a substantive edit, the log fields and the error categories were proposed by the AI in the strategy draft and have not been reviewed in detail (DEC-34 to DEC-36, DEC-39).
+- The first batch is the GRM group, and test runs are sequential by default. Both were proposed by the AI in the strategy draft.
+- The placement of 24 requirements in risk tiers (DEC-33).
 
 ---
 
 ## 5. Not decided yet
 
-- Whether defects are deliberately seeded in the app, and how they are documented.
-- Test strategy and the split between API and UI tests.
-- Tooling for UI tests, reporting and the CI pipeline, and the quality gates.
-- The format of the lead's intervention log and the AI metrics.
+- Whether defects are deliberately seeded in the app, and how they are documented (postponed until tests exist, DEC-35).
+- CI pipeline and quality gates.
+- Tooling for API and UI tests, and the size of the reader pool.
+- Implementation of the metrics script and the exact set of metrics.
+- Format of the release summary.
