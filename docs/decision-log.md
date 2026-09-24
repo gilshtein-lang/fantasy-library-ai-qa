@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** DRAFT v0.2, not yet approved.
+**Status:** v0.3, approved.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -56,6 +56,7 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-37 | Automatic retries of failed tests | None | None | Same |
 | DEC-38 | Reference list of critical cases | AI drafts; lead approves and adds some | AI drafts; lead approves; adding is optional | Different |
 | DEC-39 | Format of the intervention log | CSV | CSV | Same |
+| DEC-40 | Time resolution | Compare to the second; discard fractions; new requirement | Whole seconds everywhere, fractions discarded; new general requirement CLK-07 | Same; the lead widened it to a general rule |
 
 ---
 
@@ -230,6 +231,7 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 ### DEC-25. Numbers
 - **AI proposed** a table: 2/5/10 books and 7/14/21 days for Apprentice/Mage/Archmage; 3-hour sessions; hall hours 10:00 to 20:00; last start 17:00; grimoires do not count toward the limit.
 - **Lead decided:** accepted as proposed. Later, the lead added 2 copies per ordinary book (DEC-27).
+- **Amended by DEC-40:** time is evaluated in whole seconds, so the boundary times are written with seconds (last start 17:00:00).
 - **Affects:** section 4 of the spec.
 
 ### DEC-26. Repository and documents
@@ -342,6 +344,15 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Reasoning:** "Agree with 2. Automatic calculation of the metric is very important."
 - **Affects:** `docs/interventions.csv`, the metrics script.
 
+### DEC-40. Time resolution
+- **Course of the decision:** the spec gave boundaries in whole minutes but did not say what happens at a time such as 17:00:30. The AI first proposed comparing to the second (17:00:00 accepted, anything later rejected). The lead pointed out that minutes and seconds are both a rounding, and asked for a general agreement about clocks: time is rounded to seconds or to minutes everywhere, not only at one boundary.
+- **Options:** (a) whole minutes; (b) whole seconds. For whole seconds: (c) discard fractions of a second; (d) round to the nearest second. For the wording: (e) a new requirement; (f) an addition to CLK-01.
+- **AI recommended:** (c) for the fractions, because it matches what a person sees on a clock. It also keeps every boundary unambiguous: rounding to the nearest second would turn 19:59:59.6 into 20:00:00 and reject it, although the clock still shows 19:59:59. The AI recommended (e), because the source of the time (CLK-01) and its resolution are checked in different ways and a requirement is one statement.
+- **Lead decided:** whole seconds everywhere (b), fractions discarded (c), written as a new requirement (e). The reference list of critical cases is changed so that every boundary pair differs by one second.
+- **Reasoning:** for seconds: "Seconds are more practical: less noticeable to a person." For the new requirement: "A new requirement; it is general." The choice between (c) and (d) was accepted from the AI without comment, so the reasoning above is the AI's.
+- **Consequences:** spec v1.2 (CLK-07, a time resolution row in section 4, boundary times written with seconds in LOAN-11, GRM-03 and GRM-05); `docs/critical-cases.md` v0.2. The test strategy still has to be updated.
+- **Affects:** CLK-07, LOAN-11, GRM-03, GRM-05, OVD-02, section 4 of the spec.
+
 ---
 
 ## 3. Where the lead changed course
@@ -361,12 +372,13 @@ These are the moments where the lead's decision differed from the AI's recommend
 - **DEC-33:** raised CLK-04 to Critical while keeping its checks minimal.
 - **DEC-36:** asked for a lower threshold, which produced two different thresholds for the two steps.
 - **DEC-38:** dropped the AI's condition that the lead adds cases of their own.
+- **DEC-40:** noticed that the AI's proposal was one more rounding rule for one boundary, and asked for a general agreement on the resolution of time for the whole application.
 
 ---
 
 ## 4. Assumptions proposed by the AI and accepted without objection
 
-The AI stated these as consequences of earlier decisions and asked the lead to object if they disagreed. The lead did not object. They are recorded here so they are not mistaken for explicit decisions.
+The AI stated these as consequences of earlier decisions and asked the lead to object if they disagreed. The lead did not object. They are recorded here so they are not mistaken for explicit decisions. The lead reviewed this section at v0.3 and confirmed the assumptions up to the placement of risk tiers. The last two items were added by the AI at v0.3 and are not yet confirmed separately.
 
 - "Cannot be interrupted" means no pause and no early finish (DEC-10).
 - A session in progress is not interrupted when the reader is downgraded (DEC-17).
@@ -378,6 +390,8 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - The oversight ladder steps, the definitions of a clean batch and a substantive edit, the log fields and the error categories were proposed by the AI in the strategy draft and have not been reviewed in detail (DEC-34 to DEC-36, DEC-39).
 - The first batch is the GRM group, and test runs are sequential by default. Both were proposed by the AI in the strategy draft.
 - The placement of 24 requirements in risk tiers (DEC-33).
+- In the reference list, the boundary sides are one second apart, and times that are not boundaries are written with zero seconds (DEC-40). Added by the AI while updating the list.
+- In the spec, OVD-03 and OVD-06 still write "00:00" without seconds; the meaning is the same as 00:00:00 (DEC-40). Left as it was, to be aligned at the next edit of the spec.
 
 ---
 
@@ -386,5 +400,6 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - Whether defects are deliberately seeded in the app, and how they are documented (postponed until tests exist, DEC-35).
 - CI pipeline and quality gates.
 - Tooling for API and UI tests, and the size of the reader pool.
+- The risk tier of CLK-07, and the update of the test strategy for DEC-40 (to be settled when the strategy is updated).
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
