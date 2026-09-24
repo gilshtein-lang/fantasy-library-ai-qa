@@ -1,6 +1,6 @@
 # Fantasy Library: Specification
 
-**Status:** v1.2, approved. Changes since v1.1 are listed in section 7.
+**Status:** v1.4, approved. Changes since v1.3 are listed in section 7.
 
 This document is the single source of truth for the application. The application is built from it, and AI-generated test design is derived from it. Every requirement is one verifiable statement with a unique ID.
 
@@ -54,6 +54,7 @@ The Fantasy Library is a small library application set in a fantasy world. Reade
 | Action | Reader | Librarian |
 |---|---|---|
 | Log in | yes | yes |
+| Log out | yes | yes |
 | View catalog | yes | yes |
 | View own status (loans, due dates, block, active session) | yes | n/a |
 | Borrow an ordinary book (during hall hours only) | yes, own account only | no |
@@ -83,6 +84,7 @@ All numbers live here. Requirements refer to this table rather than repeating th
 | Latest allowed session start | 17:00:00 (closing time minus session length) |
 | Time resolution | 1 second; fractions of a second are discarded |
 | Time zone | one fixed zone for the whole application |
+| Token lifetime | 60 minutes by default; configurable |
 
 ---
 
@@ -96,6 +98,8 @@ All numbers live here. Requirements refer to this table rather than repeating th
 - **AUTH-04.** Every endpoint except login requires a valid token. A request without a token, or with an invalid token, is rejected as unauthenticated.
 - **AUTH-05.** A request that is authenticated but outside the user's role permissions (section 3) is rejected as forbidden.
 - **AUTH-06.** A reader can act only on their own account. A reader cannot borrow, return or start a session on behalf of another reader, and cannot return another reader's loan.
+- **AUTH-07.** A user can log out. After logout the token is rejected as unauthenticated (AUTH-04).
+- **AUTH-08.** A token is valid for a limited time (section 4). The lifetime is measured in real time, not by any reader's clock. An expired token is rejected as unauthenticated (AUTH-04).
 
 ### CAT: Catalog
 
@@ -136,10 +140,10 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 - **OVD-01.** A book may be returned at any time up to the end of its due date (23:59:59 of that day).
 - **OVD-02.** A loan becomes overdue at 00:00:00 on the day after its due date.
-- **OVD-03.** A book returned on its due date is not overdue. A book still not returned at 00:00 on the next day is overdue.
+- **OVD-03.** A book returned on its due date is not overdue. A book still not returned at 00:00:00 on the next day is overdue.
 - **OVD-04.** While a reader has at least one overdue loan, they cannot borrow ordinary books.
 - **OVD-05.** While a reader has at least one overdue loan, they cannot start a grimoire session.
-- **OVD-06.** The block is checked at the moment a session starts. A session that is already active is never interrupted. (An overdue state begins at 00:00, which is always outside hall hours, so it cannot begin during a session.)
+- **OVD-06.** The block is checked at the moment a session starts. A session that is already active is never interrupted. (An overdue state begins at 00:00:00, which is always outside hall hours, so it cannot begin during a session.)
 - **OVD-07.** The block is lifted when the reader's last overdue loan is returned. Returning one of several overdue loans keeps the block.
 - **OVD-08.** The application has no fines, fees or other monetary penalties.
 
@@ -158,7 +162,7 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 ### CLK: Controllable clock (test mode)
 
-- **CLK-01.** The application obtains Now only from a single clock component, which supplies the time for the acting reader. No other part of the code reads the system time directly.
+- **CLK-01.** The application obtains Now only from a single clock component, which supplies the time for the acting reader. No other part of the code reads the system time directly. The lifetime of a token (AUTH-08) is measured with the real time supplied by the same component.
 - **CLK-02.** Test mode is enabled only through an environment variable. It is off by default.
 - **CLK-03.** In test mode, an endpoint exists that sets the clock of a given reader. After being set, that reader's time stays fixed until it is set again. A reader whose clock was never set uses the real time.
 - **CLK-04.** Outside test mode, this endpoint does not exist and no clock can be changed. All readers use the real time.
@@ -179,6 +183,8 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 ## 7. Change history
 
+- **v1.4:** logout and token lifetime added (decision DEC-46 in `docs/decision-log.md`), because the first versions of the spec did not cover them. AUTH-07 and AUTH-08 added; CLK-01 amended; a "Log out" row added to section 3 and a "Token lifetime" row to section 4. Status line updated.
+- **v1.3:** OVD-03 and OVD-06 aligned with CLK-07: "00:00" written as "00:00:00". No change in meaning.
 - **v1.2:** time is evaluated in whole seconds, fractions discarded (decision DEC-40 in `docs/decision-log.md`). CLK-07 added. Boundary times in LOAN-11, GRM-03 and GRM-05 and in the parameters table written with seconds; glossary terms "Now" and "Overdue" and OVD-02 amended. Status line updated to approved.
 - **v1.1:** the clock is per reader instead of per application (decision DEC-30 in `docs/decision-log.md`). CLK-01, CLK-03 and CLK-04 amended, CLK-06 added, glossary term "Now" amended.
 - **v1.0:** first approved version.
