@@ -1,6 +1,6 @@
 # Fantasy Library: Specification
 
-**Status:** v1.1, pending the QA Lead's review. Changes since v1.0 are listed in section 7.
+**Status:** v1.2, approved. Changes since v1.1 are listed in section 7.
 
 This document is the single source of truth for the application. The application is built from it, and AI-generated test design is derived from it. Every requirement is one verifiable statement with a unique ID.
 
@@ -41,11 +41,11 @@ The Fantasy Library is a small library application set in a fantasy world. Reade
 | **Loan** | An active borrowing of an ordinary book by a reader. Closed when the reader returns the book. |
 | **Books on loan** | The number of a reader's open loans. Grimoire sessions are not counted. |
 | **Due date** | Borrow date + N days (N depends on level). The last calendar day on which the book may be returned. |
-| **Overdue** | A loan whose due date has passed: it becomes overdue at 00:00 on the day after the due date. |
+| **Overdue** | A loan whose due date has passed: it becomes overdue at 00:00:00 on the day after the due date. |
 | **Block** | The state of a reader with at least one overdue loan. |
 | **Session** | A timed reading of a grimoire in the reading hall. |
 | **Hall hours** | The opening hours of the reading hall. |
-| **Now** | The current time of the reader who performs the action, as reported by the application clock (see CLK). |
+| **Now** | The current time of the reader who performs the action, as reported by the application clock (see CLK), expressed in whole seconds (CLK-07). |
 
 ---
 
@@ -79,8 +79,9 @@ All numbers live here. Requirements refer to this table rather than repeating th
 | Copies per ordinary book | 2 |
 | Session length | exactly 3 hours |
 | Hall hours | 10:00 to 20:00 |
-| Earliest allowed session start | 10:00 (opening time) |
-| Latest allowed session start | 17:00 (closing time minus session length) |
+| Earliest allowed session start | 10:00:00 (opening time) |
+| Latest allowed session start | 17:00:00 (closing time minus session length) |
+| Time resolution | 1 second; fractions of a second are discarded |
 | Time zone | one fixed zone for the whole application |
 
 ---
@@ -127,14 +128,14 @@ All numbers live here. Requirements refer to this table rather than repeating th
 - **LOAN-08.** Returning is allowed regardless of block state, including for overdue loans. Returning is not restricted to hall hours.
 - **LOAN-09.** There is no renewal action. A loan cannot be extended.
 - **LOAN-10.** Every rejection returns a message that states the reason.
-- **LOAN-11.** Borrowing is possible only during hall hours. A borrow at 10:00 is accepted and at 09:59 is rejected. A borrow at 19:59 is accepted and at 20:00 is rejected. The message states the hall hours.
+- **LOAN-11.** Borrowing is possible only during hall hours. A borrow at 10:00:00 is accepted and at 09:59:59 is rejected. A borrow at 19:59:59 is accepted and at 20:00:00 is rejected. The message states the hall hours.
 - **LOAN-12.** A reader cannot have two copies of the same book on loan at the same time. Such a borrow is rejected.
 - **LOAN-13.** If no copy of the book is available, the borrow is rejected and the message states that all copies are on loan.
 
 ### OVD: Overdue and block
 
 - **OVD-01.** A book may be returned at any time up to the end of its due date (23:59:59 of that day).
-- **OVD-02.** A loan becomes overdue at 00:00 on the day after its due date.
+- **OVD-02.** A loan becomes overdue at 00:00:00 on the day after its due date.
 - **OVD-03.** A book returned on its due date is not overdue. A book still not returned at 00:00 on the next day is overdue.
 - **OVD-04.** While a reader has at least one overdue loan, they cannot borrow ordinary books.
 - **OVD-05.** While a reader has at least one overdue loan, they cannot start a grimoire session.
@@ -146,9 +147,9 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 - **GRM-01.** Only Mage and Archmage readers can start a session. An Apprentice is rejected.
 - **GRM-02.** A session lasts exactly 3 hours. It cannot be paused, interrupted or shortened, and it ends by itself. There is no "finish" action.
-- **GRM-03.** A session can start only if the hall is open and the session ends at or before closing time. The allowed start window is 10:00 to 17:00 inclusive. A start before 10:00 is rejected because the hall is closed. A start at 17:00 is accepted. A start at 17:01 or later is rejected, including at exactly 20:00. The message for a late start explains that a session cannot be interrupted or shortened, so it must fit fully before closing.
+- **GRM-03.** A session can start only if the hall is open and the session ends at or before closing time. The allowed start window is 10:00:00 to 17:00:00 inclusive. A start before 10:00:00 is rejected because the hall is closed. A start at 17:00:00 is accepted. A start at 17:00:01 or later is rejected, including at exactly 20:00:00. The message for a late start explains that a session cannot be interrupted or shortened, so it must fit fully before closing.
 - **GRM-04.** A grimoire can be in at most one active session at a time.
-- **GRM-05.** If the grimoire is in use, the attempt is rejected and the message states the time at which the grimoire becomes free. The grimoire is free from the exact moment a session ends: after a session from 12:00 to 15:00, a new session can start at 15:00.
+- **GRM-05.** If the grimoire is in use, the attempt is rejected and the message states the time at which the grimoire becomes free. The grimoire is free from the exact moment a session ends: after a session from 12:00:00 to 15:00:00, a new session can start at 15:00:00.
 - **GRM-06.** A reader can have at most one active session at a time.
 - **GRM-07.** A session start is rejected if the reader is blocked (OVD-05).
 - **GRM-08.** If a reader is downgraded to Apprentice during an active session, the session continues to its end. The reader cannot start a new session afterwards.
@@ -163,6 +164,7 @@ All numbers live here. Requirements refer to this table rather than repeating th
 - **CLK-04.** Outside test mode, this endpoint does not exist and no clock can be changed. All readers use the real time.
 - **CLK-05.** All dates and hall hours are evaluated in one fixed time zone configured for the application.
 - **CLK-06.** In test mode, every rule is evaluated using the clock of the reader who performs the action. This includes the time until which a grimoire is busy (GRM-05): it is compared with the requesting reader's time.
+- **CLK-07.** Now is always expressed in whole seconds; fractions of a second are discarded, not rounded. Every comparison with a boundary (hall hours, session end, due date, overdue) uses this value.
 
 ---
 
@@ -177,5 +179,6 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 ## 7. Change history
 
+- **v1.2:** time is evaluated in whole seconds, fractions discarded (decision DEC-40 in `docs/decision-log.md`). CLK-07 added. Boundary times in LOAN-11, GRM-03 and GRM-05 and in the parameters table written with seconds; glossary terms "Now" and "Overdue" and OVD-02 amended. Status line updated to approved.
 - **v1.1:** the clock is per reader instead of per application (decision DEC-30 in `docs/decision-log.md`). CLK-01, CLK-03 and CLK-04 amended, CLK-06 added, glossary term "Now" amended.
 - **v1.0:** first approved version.
