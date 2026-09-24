@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 from ..clock import now_for
 from ..db import get_db
 from ..models import GrimoireSession, Item, User
-from ..rules.grimoire import session_end
+from ..rules.grimoire import level_rejection, session_end
 
 router = APIRouter()
 
@@ -34,6 +34,10 @@ def start_session(
     item = db.get(Item, body.item_id)
     if reader is None or item is None or item.kind != "grimoire":
         raise HTTPException(status_code=404, detail="Reader or grimoire not found")
+
+    reason = level_rejection(reader.level)
+    if reason is not None:
+        raise HTTPException(status_code=403, detail=reason)
 
     started_at = now_for(reader)
     session = GrimoireSession(
