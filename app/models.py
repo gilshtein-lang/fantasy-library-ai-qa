@@ -1,0 +1,36 @@
+from datetime import datetime
+
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    login: Mapped[str] = mapped_column(String, unique=True)
+    password_hash: Mapped[str]
+    role: Mapped[str]  # reader | librarian
+    level: Mapped[str | None]  # apprentice | mage | archmage
+    clock_time: Mapped[datetime | None]  # empty: real time
+
+
+class Item(Base):
+    __tablename__ = "items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str]
+    kind: Mapped[str]  # book | grimoire
+    copies: Mapped[int]
+
+
+class GrimoireSession(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reader_id: Mapped[int]
+    item_id: Mapped[int]
+    started_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
