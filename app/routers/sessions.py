@@ -7,7 +7,13 @@ from sqlalchemy.orm import Session as DbSession
 from ..clock import now_for
 from ..db import get_db
 from ..models import GrimoireSession, Item, User
-from ..rules.grimoire import busy_rejection, hours_rejection, level_rejection, session_end
+from ..rules.grimoire import (
+    busy_rejection,
+    hours_rejection,
+    level_rejection,
+    reader_busy_rejection,
+    session_end,
+)
 
 router = APIRouter()
 
@@ -42,6 +48,16 @@ def start_session(
         raise HTTPException(status_code=403, detail=reason)
 
     reason = hours_rejection(started_at)
+    if reason is not None:
+        raise HTTPException(status_code=409, detail=reason)
+
+    readers_active = (
+        db.query(GrimoireSession)
+        .filter(GrimoireSession.reader_id == reader.id, GrimoireSession.ends_at > started_at)
+        .order_by(GrimoireSession.ends_at.desc())
+        .first()
+    )
+    reason = reader_busy_rejection(started_at, readers_active.ends_at if readers_active else None)
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)
 

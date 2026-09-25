@@ -35,3 +35,10 @@ def busy_rejection(now: datetime, active_session_end: datetime | None) -> str | 
     if active_session_end is not None and now < active_session_end:
         return f"The grimoire is busy until {active_session_end.isoformat()}"
     return None
+
+
+def reader_busy_rejection(now: datetime, active_session_end: datetime | None) -> str | None:
+    """GRM-06: a reader can have at most one active session at a time."""
+    if active_session_end is not None and now < active_session_end:
+        return f"You already have an active grimoire session until {active_session_end.isoformat()}"
+    return None

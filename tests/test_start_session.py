@@ -223,3 +223,57 @@ def test_grimoire_free_exactly_at_latest_start(client, db):  # CC-15
     at_latest_start = make_reader(db, "mage", datetime.fromisoformat(busy_until))
     response = start_session(client, at_latest_start, grimoire)
     assert_accepted(response, db, started_at=datetime.fromisoformat(busy_until))
+
+
+# --- GRM-02: no operation to end, pause or shorten a session ----------------
+
+
+def test_no_endpoint_ends_pauses_or_shortens_a_session(client):  # CC-05
+    from app.main import app
+
+    suspect_words = ("end", "finish", "stop", "pause", "cancel", "shorten")
+    session_paths = {
+        path: methods
+        for path, methods in app.openapi()["paths"].items()
+        if "sessions" in path
+    }
+
+    assert session_paths, "expected at least the start-session path to exist"
+    for path, methods in session_paths.items():
+        assert set(methods) == {"post"} and path.rstrip("/").endswith("sessions"), (
+            f"unexpected session route {set(methods)} {path}: "
+            "a session must only be started, never ended, paused or shortened"
+        )
+        assert not any(word in path.lower() for word in suspect_words)
+
+
+# --- GRM-06: at most one active session per reader --------------------------
+
+
+def test_reader_cannot_start_a_second_active_session(client, db):  # GRM-06
+    now = at(OPENING.hour + 2)
+    mage = make_reader(db, "mage", now)
+    first_grimoire = make_grimoire(db)
+    second_grimoire = make_grimoire(db)
+    first = start_session(client, mage, first_grimoire)
+    busy_until = assert_accepted(first, db, started_at=now)["ends_at"]
+
+    response = start_session(client, mage, second_grimoire)
+
+    assert_rejected(response, 409, busy_until, db, existing_sessions=1)
+
+
+def test_reader_can_start_a_new_session_after_the_previous_one_ended(client, db):  # GRM-06 boundary
+    now = at(OPENING.hour + 2)
+    mage = make_reader(db, "mage", now)
+    first_grimoire = make_grimoire(db)
+    second_grimoire = make_grimoire(db)
+    first = start_session(client, mage, first_grimoire)
+    busy_until = assert_accepted(first, db, started_at=now)["ends_at"]
+
+    mage.clock_time = datetime.fromisoformat(busy_until)
+    db.commit()
+    response = start_session(client, mage, second_grimoire)
+
+    assert_accepted(response, db, started_at=datetime.fromisoformat(busy_until))
+
