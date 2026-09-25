@@ -56,6 +56,16 @@ paths:
                 properties:
                   detail:
                     type: string
+        "409":
+          description: The session cannot start at this time of day
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: string
         "404":
           description: Reader or grimoire not found
           content:
