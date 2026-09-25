@@ -1,176 +1,225 @@
-from datetime import datetime
-
-import pytest
+import itertools
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
+import pytest
 import yaml
 from jsonschema import validate
 from openapi_spec_validator import validate as validate_openapi
 
 from app.models import GrimoireSession, Item, User
+from app.rules.grimoire import LATEST_START, OPENING, SESSION_LENGTH
 
 CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
 RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
 
+# One arbitrary calendar day is enough: no rule under test depends on which day it is.
+TEST_DAY = date(2026, 9, 24)
 
-def schema_of(code: str) -> dict:
-    return RESPONSES[code]["content"]["application/json"]["schema"]
+_unique = itertools.count(1)
 
 
-def make_reader(db, login: str, level: str, now: datetime) -> User:
+def schema_of(status_code: int) -> dict:
+    return RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
+
+
+def at(hour: int, minute: int = 0, second: int = 0) -> datetime:
+    """A moment on the fixed test day, so callers only ever state hall-local time."""
+    return datetime.combine(TEST_DAY, time(hour, minute, second))
+
+
+def iso(moment: datetime) -> str:
+    return moment.isoformat()
+
+
+def make_reader(db, level: str, now: datetime) -> User:
+    login = f"reader-{next(_unique)}"
     reader = User(login=login, password_hash="x", role="reader", level=level, clock_time=now)
     db.add(reader)
     db.commit()
     return reader
 
 
-def make_grimoire(db, title: str) -> Item:
-    grimoire = Item(title=title, kind="grimoire", copies=1)
+def make_grimoire(db) -> Item:
+    grimoire = Item(title=f"Grimoire {next(_unique)}", kind="grimoire", copies=1)
     db.add(grimoire)
     db.commit()
     return grimoire
 
 
-def start_session(client, login: str, item_id: int):
-    return client.post("/me/sessions", json={"item_id": item_id}, headers={"X-Reader-Login": login})
+def start_session(client, reader: User, item: Item):
+    return client.post(
+        "/me/sessions",
+        json={"item_id": item.id},
+        headers={"X-Reader-Login": reader.login},
+    )
 
 
-NOON = datetime(2026, 9, 24, 12, 0, 0)
+def assert_rejected(response, status_code: int, expected_fragment: str, db, *, existing_sessions: int = 0) -> None:
+    assert response.status_code == status_code
+    body = response.json()
+    validate(body, schema_of(status_code))
+    assert expected_fragment in body["detail"]  # the message states the reason (LOAN-10)
+    assert db.query(GrimoireSession).count() == existing_sessions  # the rejection created nothing
+
+
+def assert_accepted(response, db, *, started_at: datetime) -> dict:
+    assert response.status_code == 201
+    body = response.json()
+    validate(body, schema_of(201))
+    assert body["started_at"] == iso(started_at)
+    assert body["ends_at"] == iso(started_at + SESSION_LENGTH)
+    return body
+
+
+# --- Contract -----------------------------------------------------------------
 
 
 def test_contract_is_valid_openapi():
     validate_openapi(CONTRACT)
 
 
-def test_mage_starts_grimoire_session_at_noon(client, db):
-    mage = make_reader(db, "mage-001", "mage", NOON)
-    grimoire = make_grimoire(db, "Grimoire of Test 001")
+# --- GRM-01: level ---------------------------------------------------------
 
-    response = start_session(client, "mage-001", grimoire.id)
 
-    assert response.status_code == 201
-    body = response.json()
-    validate(body, schema_of("201"))  # the response matches the contract
-    assert body["item_id"] == grimoire.id
-    assert body["started_at"] == "2026-09-24T12:00:00"
-    assert body["ends_at"] == "2026-09-24T15:00:00"  # session length 3 h
+def test_mage_starts_grimoire_session(client, db):
+    now = at(OPENING.hour + 2)  # any moment inside the allowed window
+    mage = make_reader(db, "mage", now)
+    grimoire = make_grimoire(db)
 
+    response = start_session(client, mage, grimoire)
+
+    body = assert_accepted(response, db, started_at=now)
     stored = db.query(GrimoireSession).filter_by(id=body["session_id"]).one()
     assert stored.reader_id == mage.id
+    assert stored.item_id == grimoire.id
 
 
-def test_apprentice_cannot_start_grimoire_session(client, db):  # CC-01, GRM-01
-    make_reader(db, "apprentice-001", "apprentice", NOON)
-    grimoire = make_grimoire(db, "Grimoire of Test 002")
+def test_apprentice_cannot_start_grimoire_session(db, client):  # CC-01, GRM-01
+    now = at(OPENING.hour + 2)
+    apprentice = make_reader(db, "apprentice", now)
+    grimoire = make_grimoire(db)
 
-    response = start_session(client, "apprentice-001", grimoire.id)
+    response = start_session(client, apprentice, grimoire)
 
-    assert response.status_code == 403
-    body = response.json()
-    validate(body, schema_of("403"))  # the rejection matches the contract
-    assert "Mage" in body["detail"]  # the message states the reason (LOAN-10)
-    assert db.query(GrimoireSession).count() == 0  # nothing was created
+    assert_rejected(response, 403, "Mage", db)
 
 
-def at(hour: int, minute: int, second: int) -> datetime:
-    return datetime(2026, 9, 24, hour, minute, second)
+def test_apprentice_rejected_even_when_grimoire_is_busy(client, db):
+    """Rule order: level is checked before the hall-hours and busy checks."""
+    now = at(OPENING.hour + 2)
+    busy_until = now + timedelta(minutes=1)
+    mage = make_reader(db, "mage", now)
+    grimoire = make_grimoire(db)
+    start_session(client, mage, grimoire)
+
+    apprentice = make_reader(db, "apprentice", busy_until)
+    response = start_session(client, apprentice, grimoire)
+
+    assert response.status_code == 403  # not 409 (busy), even though the grimoire is busy
+
+
+# --- GRM-03: the start window -----------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "now, status, expected",
+    "moment, rejection_fragment",
     [
-        pytest.param(at(9, 59, 59), 409, "closed", id="CC-06 09:59:59 hall closed"),
-        pytest.param(at(10, 0, 0), 201, "2026-09-24T13:00:00", id="CC-07 10:00:00 accepted"),
-        pytest.param(at(17, 0, 0), 201, "2026-09-24T20:00:00", id="CC-08 17:00:00 accepted"),
-        pytest.param(at(17, 0, 1), 409, "interrupted", id="CC-09 17:00:01 too late"),
-        pytest.param(at(20, 0, 0), 409, "interrupted", id="CC-10 20:00:00 too late"),
+        pytest.param(
+            datetime.combine(TEST_DAY, OPENING) - timedelta(seconds=1),
+            "closed",
+            id="CC-06 one second before opening",
+        ),
+        pytest.param(datetime.combine(TEST_DAY, OPENING), None, id="CC-07 opening"),
+        pytest.param(datetime.combine(TEST_DAY, LATEST_START), None, id="CC-08 latest start"),
+        pytest.param(
+            datetime.combine(TEST_DAY, LATEST_START) + timedelta(seconds=1),
+            "interrupted",
+            id="CC-09 one second after the latest start",
+        ),
     ],
 )
-def test_session_start_window_boundaries(client, db, now, status, expected):  # GRM-03
-    make_reader(db, "mage-002", "mage", now)
-    grimoire = make_grimoire(db, "Grimoire of Test 003")
+def test_session_start_window_boundaries(client, db, moment, rejection_fragment):  # GRM-03
+    mage = make_reader(db, "mage", moment)
+    grimoire = make_grimoire(db)
 
-    response = start_session(client, "mage-002", grimoire.id)
+    response = start_session(client, mage, grimoire)
 
-    assert response.status_code == status
-    body = response.json()
-    validate(body, schema_of(str(status)))
-    if status == 201:
-        assert body["ends_at"] == expected  # session ends after exactly 3 hours
+    if rejection_fragment is None:
+        assert_accepted(response, db, started_at=moment)
     else:
-        assert expected in body["detail"]  # the message states the reason (LOAN-10)
-        assert db.query(GrimoireSession).count() == 0
+        assert_rejected(response, 409, rejection_fragment, db)
 
 
-def test_grimoire_busy_and_free_boundaries(client, db):  # CC-11 to CC-13, GRM-04, GRM-05
-    grimoire = make_grimoire(db, "Grimoire of Test 004")
-    make_reader(db, "mage-a", "mage", at(12, 0, 0))
-    first = start_session(client, "mage-a", grimoire.id)
-    assert first.status_code == 201
-    assert first.json()["ends_at"] == "2026-09-24T15:00:00"
+def test_start_at_closing_time_is_rejected(client, db):  # CC-10
+    closing = datetime.combine(TEST_DAY, LATEST_START) + SESSION_LENGTH
+    mage = make_reader(db, "mage", closing)
+    grimoire = make_grimoire(db)
 
-    make_reader(db, "mage-b1", "mage", at(12, 1, 0))
-    busy_early = start_session(client, "mage-b1", grimoire.id)
-    assert busy_early.status_code == 409
-    assert "15:00:00" in busy_early.json()["detail"]  # CC-11: message states when free
-    assert db.query(GrimoireSession).count() == 1
+    response = start_session(client, mage, grimoire)
 
-    make_reader(db, "mage-b2", "mage", at(14, 59, 59))
-    busy_late = start_session(client, "mage-b2", grimoire.id)
-    assert busy_late.status_code == 409
-    assert "15:00:00" in busy_late.json()["detail"]  # CC-12
-    assert db.query(GrimoireSession).count() == 1
-
-    make_reader(db, "mage-b3", "mage", at(15, 0, 0))
-    free = start_session(client, "mage-b3", grimoire.id)
-    assert free.status_code == 201  # CC-13: free from the exact end moment
-    assert db.query(GrimoireSession).count() == 2
+    assert_rejected(response, 409, "interrupted", db)
 
 
-def test_grimoire_limit_is_per_grimoire(client, db):  # CC-14, GRM-04
-    g1 = make_grimoire(db, "Grimoire of Test 005 G1")
-    g2 = make_grimoire(db, "Grimoire of Test 005 G2")
-    make_reader(db, "mage-c1", "mage", at(12, 0, 0))
-    start_session(client, "mage-c1", g1.id)
+def test_late_start_rejected_even_when_grimoire_is_free(client, db):
+    """Rule order: hall hours are checked before the busy check."""
+    closing = datetime.combine(TEST_DAY, LATEST_START) + SESSION_LENGTH
+    mage = make_reader(db, "mage", closing)
+    grimoire = make_grimoire(db)  # free: no prior session
 
-    make_reader(db, "mage-c2", "mage", at(12, 1, 0))
-    response = start_session(client, "mage-c2", g2.id)
+    response = start_session(client, mage, grimoire)
 
-    assert response.status_code == 201  # a different grimoire is unaffected
-
-
-def test_grimoire_free_exactly_at_latest_start(client, db):  # CC-15, GRM-03 + GRM-05
-    grimoire = make_grimoire(db, "Grimoire of Test 006")
-    make_reader(db, "mage-d1", "mage", at(14, 0, 0))
-    first = start_session(client, "mage-d1", grimoire.id)
-    assert first.json()["ends_at"] == "2026-09-24T17:00:00"
-
-    make_reader(db, "mage-d2", "mage", at(16, 59, 59))
-    still_busy = start_session(client, "mage-d2", grimoire.id)
-    assert still_busy.status_code == 409
-    assert "17:00:00" in still_busy.json()["detail"]
-
-    make_reader(db, "mage-d3", "mage", at(17, 0, 0))
-    at_latest_start = start_session(client, "mage-d3", grimoire.id)
-    assert at_latest_start.status_code == 201  # free at 17:00:00 and still a valid start
+    assert_rejected(response, 409, "interrupted", db)  # the hall-hours message, not a busy one
 
 
-def test_apprentice_rejected_even_when_grimoire_is_busy(client, db):  # rule order: level before hours/busy
-    grimoire = make_grimoire(db, "Grimoire of Test 007")
-    make_reader(db, "mage-e", "mage", at(12, 0, 0))
-    start_session(client, "mage-e", grimoire.id)
-
-    make_reader(db, "apprentice-002", "apprentice", at(12, 1, 0))
-    response = start_session(client, "apprentice-002", grimoire.id)
-
-    assert response.status_code == 403  # level checked first, not busy (409)
+# --- GRM-04, GRM-05: one grimoire, one active session -----------------------
 
 
-def test_late_start_rejected_even_when_grimoire_is_free(client, db):  # rule order: hours before busy
-    grimoire = make_grimoire(db, "Grimoire of Test 008")
-    make_reader(db, "mage-f", "mage", at(20, 0, 0))
-    response = start_session(client, "mage-f", grimoire.id)
+def test_grimoire_busy_and_free_boundaries(client, db):  # CC-11 to CC-13
+    now = at(OPENING.hour + 2)
+    grimoire = make_grimoire(db)
+    first_reader = make_reader(db, "mage", now)
+    first = start_session(client, first_reader, grimoire)
+    busy_until = assert_accepted(first, db, started_at=now)["ends_at"]
 
-    assert response.status_code == 409
-    assert "interrupted" in response.json()["detail"]  # the hall-hours message, not a busy message
+    just_after_start = make_reader(db, "mage", now + timedelta(minutes=1))
+    early = start_session(client, just_after_start, grimoire)
+    assert_rejected(early, 409, busy_until, db, existing_sessions=1)  # CC-11: message states when free
 
+    just_before_end = make_reader(db, "mage", datetime.fromisoformat(busy_until) - timedelta(seconds=1))
+    late = start_session(client, just_before_end, grimoire)
+    assert_rejected(late, 409, busy_until, db, existing_sessions=1)  # CC-12
+
+    at_the_end = make_reader(db, "mage", datetime.fromisoformat(busy_until))
+    freed = start_session(client, at_the_end, grimoire)
+    assert_accepted(freed, db, started_at=datetime.fromisoformat(busy_until))  # CC-13
+
+
+def test_grimoire_limit_is_per_grimoire(client, db):  # CC-14
+    now = at(OPENING.hour + 2)
+    first_grimoire = make_grimoire(db)
+    second_grimoire = make_grimoire(db)
+    first_reader = make_reader(db, "mage", now)
+    start_session(client, first_reader, first_grimoire)
+
+    second_reader = make_reader(db, "mage", now + timedelta(minutes=1))
+    response = start_session(client, second_reader, second_grimoire)
+
+    assert_accepted(response, db, started_at=now + timedelta(minutes=1))
+
+
+def test_grimoire_free_exactly_at_latest_start(client, db):  # CC-15
+    first_start = datetime.combine(TEST_DAY, LATEST_START) - SESSION_LENGTH
+    grimoire = make_grimoire(db)
+    first_reader = make_reader(db, "mage", first_start)
+    first = start_session(client, first_reader, grimoire)
+    busy_until = assert_accepted(first, db, started_at=first_start)["ends_at"]
+    assert busy_until == iso(datetime.combine(TEST_DAY, LATEST_START))
+
+    just_before_free = make_reader(db, "mage", datetime.fromisoformat(busy_until) - timedelta(seconds=1))
+    still_busy = start_session(client, just_before_free, grimoire)
+    assert_rejected(still_busy, 409, busy_until, db, existing_sessions=1)
+
+    at_latest_start = make_reader(db, "mage", datetime.fromisoformat(busy_until))
+    response = start_session(client, at_latest_start, grimoire)
+    assert_accepted(response, db, started_at=datetime.fromisoformat(busy_until))
