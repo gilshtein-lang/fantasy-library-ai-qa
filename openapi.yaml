@@ -42,6 +42,27 @@ paths:
                 properties:
                   detail:
                     type: string
+        "422":
+          description: Request body is missing a required field or has an unknown field
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: array
+                    items:
+                      type: object
+                      required: [loc, msg, type]
+                      properties:
+                        loc:
+                          type: array
+                          items: {}
+                        msg:
+                          type: string
+                        type:
+                          type: string
   /auth/logout:
     post:
       operationId: logout
@@ -139,6 +160,30 @@ paths:
                 properties:
                   detail:
                     type: string
+        "422":
+          description: >-
+            Request body is missing item_id, item_id is below the minimum, or the body has an
+            unknown field (this is also what keeps AUTH-06: there is no field to name another
+            reader, so any attempt to add one is rejected outright)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: array
+                    items:
+                      type: object
+                      required: [loc, msg, type]
+                      properties:
+                        loc:
+                          type: array
+                          items: {}
+                        msg:
+                          type: string
+                        type:
+                          type: string
 components:
   securitySchemes:
     bearerAuth:
