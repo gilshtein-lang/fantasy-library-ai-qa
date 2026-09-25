@@ -1,0 +1,45 @@
+import os
+import secrets
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import Session as DbSession
+
+from ..db import get_db
+from ..models import Token, User
+from ..security import verify_password
+
+router = APIRouter()
+
+DEFAULT_TOKEN_LIFETIME_MINUTES = 60
+
+
+def token_lifetime_minutes() -> int:
+    return int(os.environ.get("TOKEN_LIFETIME_MINUTES", DEFAULT_TOKEN_LIFETIME_MINUTES))
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    login: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    token: str
+
+
+@router.post("/auth/login", status_code=200, response_model=LoginResponse)
+def login(body: LoginRequest, db: DbSession = Depends(get_db)):
+    user = db.query(User).filter_by(login=body.login).one_or_none()
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid login or password")  # AUTH-03
+
+    issued = Token(
+        token=secrets.token_urlsafe(32),
+        user_id=user.id,
+        expires_at=datetime.now() + timedelta(minutes=token_lifetime_minutes()),  # AUTH-08: real time
+    )
+    db.add(issued)
+    db.commit()
+    return LoginResponse(token=issued.token)  # AUTH-02

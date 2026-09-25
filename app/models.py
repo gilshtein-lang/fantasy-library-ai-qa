@@ -34,3 +34,12 @@ class GrimoireSession(Base):
     item_id: Mapped[int]
     started_at: Mapped[datetime]
     ends_at: Mapped[datetime]
+
+
+class Token(Base):
+    __tablename__ = "tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String, unique=True)
+    user_id: Mapped[int]
+    expires_at: Mapped[datetime]  # measured in real time (AUTH-08), not any reader's clock
