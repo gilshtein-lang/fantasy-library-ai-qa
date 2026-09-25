@@ -8,6 +8,7 @@ from ..clock import now_for
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import GrimoireSession, Item, User
+from ..queries import reader_has_overdue_loan
 from ..rules.grimoire import (
     busy_rejection,
     hours_rejection,
@@ -15,6 +16,7 @@ from ..rules.grimoire import (
     reader_busy_rejection,
     session_end,
 )
+from ..rules.loan import block_rejection
 
 router = APIRouter()
 
@@ -51,6 +53,10 @@ def start_session(
     reason = level_rejection(reader.level)
     if reason is not None:
         raise HTTPException(status_code=403, detail=reason)
+
+    reason = block_rejection(reader_has_overdue_loan(db, reader.id, started_at))
+    if reason is not None:
+        raise HTTPException(status_code=403, detail=reason)  # GRM-07, OVD-05
 
     reason = hours_rejection(started_at)
     if reason is not None:

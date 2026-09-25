@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -34,6 +34,17 @@ class GrimoireSession(Base):
     item_id: Mapped[int]
     started_at: Mapped[datetime]
     ends_at: Mapped[datetime]
+
+
+class Loan(Base):
+    __tablename__ = "loans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reader_id: Mapped[int]
+    item_id: Mapped[int]
+    borrowed_at: Mapped[datetime]
+    due_at: Mapped[date]
+    returned_at: Mapped[datetime | None]  # empty: still on loan
 
 
 class Token(Base):

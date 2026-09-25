@@ -114,3 +114,30 @@ def start_session(client, user: User, item_id: int):
         json={"item_id": item_id},
         headers={"Authorization": f"Bearer {token}"},
     )
+
+
+def borrow(client, user: User, item_id: int):
+    token = login(client, user)
+    return client.post(
+        "/me/loans",
+        json={"item_id": item_id},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def return_loan(client, user: User, loan_id: int):
+    token = login(client, user)
+    return client.post(
+        f"/me/loans/{loan_id}/return",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def resolve_schema_ref(contract: dict, schema: dict) -> dict:
+    """Resolve a local '#/...' $ref against `contract`; jsonschema.validate can't do this itself."""
+    if "$ref" in schema:
+        target = contract
+        for part in schema["$ref"].lstrip("#/").split("/"):
+            target = target[part]
+        return target
+    return schema
