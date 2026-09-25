@@ -110,7 +110,7 @@ paths:
                   detail:
                     type: string
         "403":
-          description: The reader's level does not allow grimoire sessions
+          description: The requester is not authorized to start a grimoire session (wrong role, or the reader's level is too low)
           content:
             application/json:
               schema:
@@ -130,7 +130,7 @@ paths:
                   detail:
                     type: string
         "404":
-          description: Reader or grimoire not found
+          description: Grimoire not found
           content:
             application/json:
               schema:

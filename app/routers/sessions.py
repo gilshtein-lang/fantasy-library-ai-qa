@@ -38,10 +38,13 @@ def start_session(
     db: DbSession = Depends(get_db),
 ):
     # AUTH-06 by construction: the acting reader always comes from the token, never from the request.
-    reader = current_user if current_user.role == "reader" else None
+    if current_user.role != "reader":
+        raise HTTPException(status_code=403, detail="Only readers can start grimoire sessions")  # AUTH-05
+    reader = current_user
+
     item = db.get(Item, body.item_id)
-    if reader is None or item is None or item.kind != "grimoire":
-        raise HTTPException(status_code=404, detail="Reader or grimoire not found")
+    if item is None or item.kind != "grimoire":
+        raise HTTPException(status_code=404, detail="Grimoire not found")
 
     started_at = now_for(reader)
 
