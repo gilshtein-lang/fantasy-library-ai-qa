@@ -1,11 +1,12 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DbSession
 
 from ..clock import now_for
 from ..db import get_db
+from ..deps import get_current_user
 from ..models import GrimoireSession, Item, User
 from ..rules.grimoire import (
     busy_rejection,
@@ -33,10 +34,11 @@ class SessionResponse(BaseModel):
 @router.post("/me/sessions", status_code=201, response_model=SessionResponse)
 def start_session(
     body: StartSessionRequest,
-    x_reader_login: str = Header(...),
+    current_user: User = Depends(get_current_user),
     db: DbSession = Depends(get_db),
 ):
-    reader = db.query(User).filter_by(login=x_reader_login, role="reader").one_or_none()
+    # AUTH-06 by construction: the acting reader always comes from the token, never from the request.
+    reader = current_user if current_user.role == "reader" else None
     item = db.get(Item, body.item_id)
     if reader is None or item is None or item.kind != "grimoire":
         raise HTTPException(status_code=404, detail="Reader or grimoire not found")

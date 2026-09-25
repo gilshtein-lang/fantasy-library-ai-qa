@@ -9,6 +9,7 @@ from openapi_spec_validator import validate as validate_openapi
 
 from app.models import GrimoireSession, Item, User
 from app.rules.grimoire import LATEST_START, OPENING, SESSION_LENGTH
+from app.security import hash_password
 
 CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
 RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
@@ -34,9 +35,11 @@ def iso(moment: datetime) -> str:
 
 def make_reader(db, level: str, now: datetime) -> User:
     login = f"reader-{next(_unique)}"
-    reader = User(login=login, password_hash="x", role="reader", level=level, clock_time=now)
+    password = "test-password"
+    reader = User(login=login, password_hash=hash_password(password), role="reader", level=level, clock_time=now)
     db.add(reader)
     db.commit()
+    reader.plain_password = password  # test-only convenience, not a mapped column
     return reader
 
 
@@ -47,11 +50,18 @@ def make_grimoire(db) -> Item:
     return grimoire
 
 
+def login(client, reader: User) -> str:
+    response = client.post("/auth/login", json={"login": reader.login, "password": reader.plain_password})
+    assert response.status_code == 200, response.json()
+    return response.json()["token"]
+
+
 def start_session(client, reader: User, item: Item):
+    token = login(client, reader)
     return client.post(
         "/me/sessions",
         json={"item_id": item.id},
-        headers={"X-Reader-Login": reader.login},
+        headers={"Authorization": f"Bearer {token}"},
     )
 
 

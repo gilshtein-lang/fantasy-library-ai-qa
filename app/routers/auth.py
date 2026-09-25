@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session as DbSession
 
 from ..db import get_db
+from ..deps import get_current_token
 from ..models import Token, User
 from ..security import verify_password
 
@@ -43,3 +44,9 @@ def login(body: LoginRequest, db: DbSession = Depends(get_db)):
     db.add(issued)
     db.commit()
     return LoginResponse(token=issued.token)  # AUTH-02
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(token: Token = Depends(get_current_token), db: DbSession = Depends(get_db)):
+    db.delete(token)  # AUTH-07: after this, the token is rejected as unauthenticated
+    db.commit()
