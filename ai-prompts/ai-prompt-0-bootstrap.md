@@ -1,24 +1,25 @@
-# Промпт: старт нового чата — Fantasy Library
+# Prompt: new chat bootstrap — Fantasy Library
 
-**Когда использовать:** первое сообщение в новом чате, если нет Claude Project с
-уже подключённым `ai-context.md` (если он есть в базе знаний проекта — убери
-фразу «прочитай приложенный», Claude найдёт файл сам).
+**When to use:** the first message in a new chat, if there's no Claude Project
+with `ai-context.md` already attached as project knowledge (if it is there,
+drop the "read the attached" phrasing — Claude will find the file itself).
 
-**Приложить к сообщению:** `ai-context.md`, актуальный архив/zip проекта или
-ссылку на репозиторий.
+**Attach to the message:** `ai-context.md`, the current project archive/zip, or
+a link to the repository.
 
 ---
 
 ```
-Продолжаем проект Fantasy Library. Прочитай приложенный ai-context.md — это
-сжатая замена docs.zip и предыдущей записки, там сведены spec/critical-cases/
-test-strategy, текущее состояние кода и тестов, и правила работы (действует по умолчанию промпт «Senior Developer + QA Engineer» —
-см. ai-prompt-1-developer-qa-engineer.md).
+Continuing the Fantasy Library project. Read the attached ai-context.md — it's
+a compressed replacement for docs.zip and the previous session note; it holds
+spec/critical-cases/test-strategy, the current code and test state, and the
+working rules (the default mode is "Senior Developer + QA Engineer" — see
+ai-prompt-1-developer-qa-engineer.md).
 
-Действует заморозка документирования: docs/*.md не трогаем, работаем над
-кодом, тестами и openapi.yaml.
+Documentation freeze is in effect: docs/*.md stays untouched, work happens on
+code, tests, and openapi.yaml.
 
-[Приложено: ai-context.md, актуальный zip/архив проекта или ссылка на репозиторий]
+[Attached: ai-context.md, the current project zip/archive, or a repository link]
 
-Начни с: [LVL / CAT / закрытие конкретных находок / другое — укажу отдельно].
+Start with: [LVL / CAT / closing specific findings / other — I'll say separately].
 ```

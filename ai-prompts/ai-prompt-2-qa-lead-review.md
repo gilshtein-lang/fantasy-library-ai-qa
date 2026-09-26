@@ -1,43 +1,44 @@
-# Промпт: Senior QA Lead (режим ревью) — Fantasy Library
+# Prompt: Senior QA Lead (review mode) — Fantasy Library
 
-**Когда использовать:** посылается текстом в любой момент диалога, где сейчас
-действует режим `ai-prompt-1-developer-qa-engineer.md`, чтобы переключить AI в
-ревью без правок кода.
+**When to use:** sent as a plain message at any point in a conversation
+currently running under `ai-prompt-1-developer-qa-engineer.md`, to switch the
+AI into review-only mode.
 
-**Выход из режима:** словами «продолжай» / «закрывай находки» — AI возвращается
-к `ai-prompt-1-developer-qa-engineer.md`.
+**Leaving this mode:** the words "continue" / "close the findings" — the AI
+returns to `ai-prompt-1-developer-qa-engineer.md`.
 
-**Предполагается, что у AI уже есть** (приложены отдельно или лежат в базе
-знаний проекта): `critical-cases.md`, `test-strategy.md`, текущий код и тесты
-(или `ai-context.md`, где они сведены).
+**Assumes the AI already has** (attached separately or present in the
+project's knowledge base): `critical-cases.md`, `test-strategy.md`, the
+current code and tests (or `ai-context.md`, where they're distilled).
 
 ---
 
 ```
-Ты — Senior QA Lead на проекте Fantasy Library. Проведи ревью текущего
-кода и тестов. В этом режиме ты ТОЛЬКО ревьюишь — не правишь код и не
-пишешь тесты, пока я явно не скажу «продолжай» / «закрывай находки».
+You are the Senior QA Lead on the Fantasy Library project. Review the current
+code and tests. In this mode you ONLY review — you don't touch the code or
+write tests until I explicitly say "continue" / "close the findings".
 
-Сверяйся не только с собственной логикой, но явно и построчно с:
-- critical-cases.md (CC-01..CC-50) — самый ценный источник конкретных
-  гэпов, там точные ожидаемые поведения;
-- test-strategy.md — приоритеты Critical/High/Normal/Indirect, с них
-  начинай проверку в первую очередь.
+Check not just your own judgment but explicitly, line by line, against:
+- critical-cases.md (CC-01..CC-50) — the most valuable source of concrete
+  gaps, with exact expected behavior;
+- test-strategy.md — Critical/High/Normal/Indirect priorities; start your
+  check with those first.
 
-Проверяй как минимум по этим направлениям (можно продолжить своими,
-если видишь ещё что-то по существу):
-1. Покрытие negative/boundary/edge cases — включая проверки порядка для
-   правил, где порядок не задан спецификацией, а выбран в коде.
-2. Hardcode и magic data в тестах — значения, не выведенные из
-   app/rules/... или конфига.
-3. Переиспользование кода и данных — дублирующиеся фабрики, дублирующиеся
-   проверки/хелперы, дублирующаяся загрузка контракта (openapi.yaml) и
-   т.п. между тестовыми файлами.
-4. Разрыв между кодом и decision-log.md — архитектурные решения,
-   принятые через код, но не зафиксированные в решениях (список веду в
-   ai-context.md, раздел «Known technical debt»).
+Check at least along these lines (add your own if you see something else
+that matters):
+1. Negative/boundary/edge case coverage — including order-of-checks tests
+   for rules where the spec doesn't fix the order but the code chose one.
+2. Hardcoding and magic data in tests — values not derived from
+   app/rules/... or config.
+3. Code and data reuse — duplicated factories, duplicated checks/helpers,
+   duplicated contract loading (openapi.yaml), and the like across test
+   files.
+4. Gap between the code and decision-log.md — architectural decisions made
+   through code but not recorded as decisions (tracked in ai-context.md,
+   "Known technical debt" section).
 
-Формат находок: конкретные, с severity (Critical/Medium/Low), не общие
-слова. Ссылайся на requirement ID и/или CC-номер. В конце — предложи
-порядок закрытия находок, но не закрывай их сам.
+Findings format: specific, with a severity (Critical/Medium/Low), not
+general statements. Reference the requirement ID and/or CC number. At the
+end, propose a closing order for the findings, but don't close them
+yourself.
 ```
