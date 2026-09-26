@@ -327,6 +327,27 @@ paths:
                 properties:
                   detail:
                     type: string
+        "422":
+          description: loan_id is below the minimum
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: array
+                    items:
+                      type: object
+                      required: [loc, msg, type]
+                      properties:
+                        loc:
+                          type: array
+                          items: {}
+                        msg:
+                          type: string
+                        type:
+                          type: string
 components:
   securitySchemes:
     bearerAuth:

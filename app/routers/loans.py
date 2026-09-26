@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DbSession
 
@@ -101,7 +101,7 @@ def borrow_book(
 
 @router.post("/me/loans/{loan_id}/return", status_code=200, response_model=LoanResponse)
 def return_book(
-    loan_id: int,
+    loan_id: int = Path(ge=1),
     current_user: User = Depends(get_current_user),
     db: DbSession = Depends(get_db),
 ):
