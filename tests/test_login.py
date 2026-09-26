@@ -1,19 +1,13 @@
-from pathlib import Path
-
-import yaml
 from jsonschema import validate
 from openapi_spec_validator import validate as validate_openapi
 
 from app.models import Token
 
-from .conftest import make_reader
-
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-LOGIN_RESPONSES = CONTRACT["paths"]["/auth/login"]["post"]["responses"]
+from .conftest import CONTRACT, make_reader, schema_for
 
 
 def schema_of(status_code: int) -> dict:
-    return LOGIN_RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
+    return schema_for("/auth/login", "post", status_code)
 
 
 def test_contract_is_valid_openapi():

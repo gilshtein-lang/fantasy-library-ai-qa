@@ -2,13 +2,16 @@ import itertools
 import os
 import tempfile
 from datetime import date, datetime
+from pathlib import Path
 
 # The database is chosen before the application is imported.
 _db_file = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_file}"
 
 import pytest  # noqa: E402
+import yaml  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from jsonschema import validate  # noqa: E402
 
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
@@ -141,3 +144,32 @@ def resolve_schema_ref(contract: dict, schema: dict) -> dict:
             target = target[part]
         return target
     return schema
+
+
+# --- Shared OpenAPI contract access -------------------------------------------
+# Loaded once here rather than in every test file, so there is exactly one place
+# that knows how to find a response schema in openapi.yaml.
+
+CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
+
+
+def schema_for(path: str, method: str, status_code: int) -> dict:
+    """The (ref-resolved) response schema for `path`/`method`/`status_code` in the contract."""
+    responses = CONTRACT["paths"][path][method]["responses"]
+    schema = responses[str(status_code)]["content"]["application/json"]["schema"]
+    return resolve_schema_ref(CONTRACT, schema)
+
+
+def assert_error_response(
+    response, status_code: int, path: str, method: str, *, expected_fragment: str | None = None
+) -> dict:
+    """Common shape of every rejection: the status code, a body matching the contract,
+    and - when given - the message stating the reason (LOAN-10). Returns the body so
+    callers can add their own checks (e.g. that nothing was persisted)."""
+    assert response.status_code == status_code
+    body = response.json()
+    validate(body, schema_for(path, method, status_code))
+    assert "detail" in body
+    if expected_fragment is not None:
+        assert expected_fragment in body["detail"]
+    return body

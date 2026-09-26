@@ -1,7 +1,5 @@
 from datetime import datetime, time
-from pathlib import Path
 
-import yaml
 from jsonschema import validate
 
 from app.rules.grimoire import OPENING
@@ -9,36 +7,29 @@ from app.rules.grimoire import OPENING
 from .conftest import (
     NONEXISTENT_ITEM_ID,
     TEST_DAY,
+    assert_error_response,
     make_book,
     make_grimoire,
     make_librarian,
     make_reader,
+    schema_for,
     start_session,
 )
-
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
 
 WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(OPENING.hour + 2))
 OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
 
 
 def schema_of(status_code: int) -> dict:
-    return RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
+    return schema_for("/me/sessions", "post", status_code)
 
 
 def assert_forbidden(response) -> None:
-    assert response.status_code == 403
-    body = response.json()
-    validate(body, schema_of(403))
-    assert "detail" in body
+    assert_error_response(response, 403, "/me/sessions", "post")
 
 
 def assert_not_found(response) -> None:
-    assert response.status_code == 404
-    body = response.json()
-    validate(body, schema_of(404))
-    assert "detail" in body
+    assert_error_response(response, 404, "/me/sessions", "post")
 
 
 # --- AUTH-05: only a reader may start a grimoire session ---------------------

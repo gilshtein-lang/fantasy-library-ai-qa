@@ -1,22 +1,17 @@
 from datetime import datetime, time, timedelta
-from pathlib import Path
 
 import pytest
-import yaml
 from jsonschema import validate
 from openapi_spec_validator import validate as validate_openapi
 
 from app.models import GrimoireSession
 from app.rules.grimoire import LATEST_START, OPENING, SESSION_LENGTH
 
-from .conftest import TEST_DAY, make_grimoire, make_reader, start_session
-
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
+from .conftest import CONTRACT, TEST_DAY, assert_error_response, make_grimoire, make_reader, schema_for, start_session
 
 
 def schema_of(status_code: int) -> dict:
-    return RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
+    return schema_for("/me/sessions", "post", status_code)
 
 
 def at(hour: int, minute: int = 0, second: int = 0) -> datetime:
@@ -29,10 +24,7 @@ def iso(moment: datetime) -> str:
 
 
 def assert_rejected(response, status_code: int, expected_fragment: str, db, *, existing_sessions: int = 0) -> None:
-    assert response.status_code == status_code
-    body = response.json()
-    validate(body, schema_of(status_code))
-    assert expected_fragment in body["detail"]  # the message states the reason (LOAN-10)
+    assert_error_response(response, status_code, "/me/sessions", "post", expected_fragment=expected_fragment)
     assert db.query(GrimoireSession).count() == existing_sessions  # the rejection created nothing
 
 
@@ -244,6 +236,32 @@ def test_reader_cannot_start_a_second_active_session(client, db):  # GRM-06
     response = start_session(client, mage, second_grimoire.id)
 
     assert_rejected(response, 409, busy_until, db, existing_sessions=1)
+
+
+def test_reader_busy_rejected_even_when_target_grimoire_is_also_busy(client, db):
+    """Rule order: the reader's own busy-session check (GRM-06) is checked before
+    the target grimoire's busy check (GRM-05). The two busy-until times are made to
+    differ on purpose, so the message in the response proves which check fired."""
+    own_grimoire = make_grimoire(db)
+    other_grimoire = make_grimoire(db)
+
+    other_reader = make_reader(db, "mage", at(OPENING.hour))  # 10:00, ends 13:00
+    other_busy_until = assert_accepted(
+        start_session(client, other_reader, other_grimoire.id), db, started_at=at(OPENING.hour)
+    )["ends_at"]
+
+    mage = make_reader(db, "mage", at(OPENING.hour + 2))  # 12:00, ends 15:00
+    own_busy_until = assert_accepted(
+        start_session(client, mage, own_grimoire.id), db, started_at=at(OPENING.hour + 2)
+    )["ends_at"]
+
+    # At 12:30 both are true: the reader's own session and the other grimoire are busy.
+    mage.clock_time = at(OPENING.hour + 2, 30)
+    db.commit()
+    response = start_session(client, mage, other_grimoire.id)
+
+    assert own_busy_until != other_busy_until  # otherwise the test wouldn't distinguish the order
+    assert_rejected(response, 409, own_busy_until, db, existing_sessions=2)
 
 
 def test_reader_can_start_a_new_session_after_the_previous_one_ended(client, db):  # GRM-06 boundary

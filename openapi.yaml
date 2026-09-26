@@ -37,32 +37,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "422":
           description: Request body is missing a required field or has an unknown field
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: array
-                    items:
-                      type: object
-                      required: [loc, msg, type]
-                      properties:
-                        loc:
-                          type: array
-                          items: {}
-                        msg:
-                          type: string
-                        type:
-                          type: string
+                $ref: "#/components/schemas/ValidationError"
   /auth/logout:
     post:
       operationId: logout
@@ -77,11 +58,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
   /me/sessions:
     post:
       operationId: startGrimoireSession
@@ -125,11 +102,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "403":
           description: >-
             The requester is not authorized to start a grimoire session (wrong role, the
@@ -137,31 +110,19 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "409":
           description: The session cannot start at this time of day
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "404":
           description: Grimoire not found
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "422":
           description: >-
             Request body is missing item_id, item_id is below the minimum, or the body has an
@@ -170,22 +131,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: array
-                    items:
-                      type: object
-                      required: [loc, msg, type]
-                      properties:
-                        loc:
-                          type: array
-                          items: {}
-                        msg:
-                          type: string
-                        type:
-                          type: string
+                $ref: "#/components/schemas/ValidationError"
   /me/loans:
     post:
       operationId: borrowBook
@@ -216,31 +162,19 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "403":
           description: The requester is not authorized to borrow (wrong role, or the reader has an overdue loan)
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "404":
           description: Book not found (includes attempting to borrow a grimoire)
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "409":
           description: >-
             The borrow is currently not possible (hall closed, reader already has a copy of
@@ -248,32 +182,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "422":
           description: Request body is missing item_id, item_id is below the minimum, or the body has an unknown field
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: array
-                    items:
-                      type: object
-                      required: [loc, msg, type]
-                      properties:
-                        loc:
-                          type: array
-                          items: {}
-                        msg:
-                          type: string
-                        type:
-                          type: string
+                $ref: "#/components/schemas/ValidationError"
   /me/loans/{loan_id}/return:
     post:
       operationId: returnBook
@@ -299,21 +214,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "403":
           description: The requester is not authorized to return books (wrong role)
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "404":
           description: >-
             Loan not found: either no such loan exists, it belongs to another reader, or it
@@ -322,38 +229,42 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: string
+                $ref: "#/components/schemas/Error"
         "422":
           description: loan_id is below the minimum
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: array
-                    items:
-                      type: object
-                      required: [loc, msg, type]
-                      properties:
-                        loc:
-                          type: array
-                          items: {}
-                        msg:
-                          type: string
-                        type:
-                          type: string
+                $ref: "#/components/schemas/ValidationError"
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
   schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+    ValidationError:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required: [loc, msg, type]
+            properties:
+              loc:
+                type: array
+                items: {}
+              msg:
+                type: string
+              type:
+                type: string
     Loan:
       type: object
       required: [loan_id, item_id, borrowed_at, due_at]

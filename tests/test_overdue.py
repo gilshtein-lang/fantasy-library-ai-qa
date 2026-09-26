@@ -1,38 +1,20 @@
 from datetime import datetime, time, timedelta
-from pathlib import Path
-
-import yaml
-from jsonschema import validate
 
 from app.models import GrimoireSession, Loan
 
 from .conftest import (
     TEST_DAY,
+    assert_error_response,
     borrow,
     make_book,
     make_grimoire,
     make_reader,
-    resolve_schema_ref,
     return_loan,
     start_session,
 )
 
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-LOANS_RESPONSES = CONTRACT["paths"]["/me/loans"]["post"]["responses"]
-SESSIONS_RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
-
 WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
 OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
-
-
-def loans_schema(status_code: int) -> dict:
-    return resolve_schema_ref(CONTRACT, LOANS_RESPONSES[str(status_code)]["content"]["application/json"]["schema"])
-
-
-def sessions_schema(status_code: int) -> dict:
-    return resolve_schema_ref(
-        CONTRACT, SESSIONS_RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
-    )
 
 
 def age_loan_past_due(db, loan_id: int, *, days_past_due: int) -> None:
@@ -91,10 +73,7 @@ def test_reader_with_overdue_loan_cannot_borrow(client, db):
 
     response = borrow(client, reader, make_book(db).id)
 
-    assert response.status_code == 403
-    body = response.json()
-    validate(body, loans_schema(403))
-    assert "overdue" in body["detail"]
+    assert_error_response(response, 403, "/me/loans", "post", expected_fragment="overdue")
     assert db.query(Loan).count() == 1  # nothing new was created
 
 
@@ -120,10 +99,7 @@ def test_reader_with_overdue_loan_cannot_start_a_grimoire_session(client, db):
 
     response = start_session(client, reader, grimoire.id)
 
-    assert response.status_code == 403
-    body = response.json()
-    validate(body, sessions_schema(403))
-    assert "overdue" in body["detail"]
+    assert_error_response(response, 403, "/me/sessions", "post", expected_fragment="overdue")
 
 
 def test_block_checked_before_hall_hours_for_sessions(client, db):
@@ -161,6 +137,19 @@ def test_session_allowed_after_returning_the_overdue_loan(client, db):  # CC-17
     response = start_session(client, reader, grimoire.id)
 
     assert response.status_code == 201
+
+
+def test_level_rejected_even_when_reader_is_also_blocked(client, db):
+    """Rule order: level (GRM-01) is checked before the overdue block (GRM-07/OVD-05)."""
+    apprentice = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+    loan = borrow(client, apprentice, make_book(db).id).json()
+    age_loan_past_due(db, loan["loan_id"], days_past_due=1)  # apprentice now blocked
+    grimoire = make_grimoire(db)
+
+    response = start_session(client, apprentice, grimoire.id)
+
+    assert response.status_code == 403
+    assert "Mage" in response.json()["detail"]  # the level message, not the overdue one
 
 
 # --- OVD-06: an active session is never interrupted by becoming overdue -----

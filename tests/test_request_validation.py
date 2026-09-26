@@ -1,20 +1,12 @@
-from pathlib import Path
-
-import yaml
 from jsonschema import validate
 
-from .conftest import login, make_book, make_grimoire, make_reader
-
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-LOGIN_RESPONSES = CONTRACT["paths"]["/auth/login"]["post"]["responses"]
-SESSIONS_RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
-LOANS_RESPONSES = CONTRACT["paths"]["/me/loans"]["post"]["responses"]
+from .conftest import login, make_book, make_grimoire, make_reader, schema_for
 
 
-def assert_validation_error(response, responses: dict) -> None:
+def assert_validation_error(response, path: str, method: str = "post") -> None:
     assert response.status_code == 422
     body = response.json()
-    validate(body, responses["422"]["content"]["application/json"]["schema"])
+    validate(body, schema_for(path, method, 422))
     assert body["detail"]  # non-empty list of field errors
 
 
@@ -24,13 +16,13 @@ def assert_validation_error(response, responses: dict) -> None:
 def test_login_without_password_is_rejected(client, db):
     response = client.post("/auth/login", json={"login": "someone"})
 
-    assert_validation_error(response, LOGIN_RESPONSES)
+    assert_validation_error(response, "/auth/login")
 
 
 def test_login_with_an_unknown_field_is_rejected(client, db):
     response = client.post("/auth/login", json={"login": "someone", "password": "pw", "remember_me": True})
 
-    assert_validation_error(response, LOGIN_RESPONSES)
+    assert_validation_error(response, "/auth/login")
 
 
 # --- /me/sessions ----------------------------------------------------------
@@ -42,7 +34,7 @@ def test_start_session_without_item_id_is_rejected(client, db):
 
     response = client.post("/me/sessions", json={}, headers={"Authorization": f"Bearer {token}"})
 
-    assert_validation_error(response, SESSIONS_RESPONSES)
+    assert_validation_error(response, "/me/sessions")
 
 
 def test_start_session_with_item_id_below_minimum_is_rejected(client, db):
@@ -51,7 +43,7 @@ def test_start_session_with_item_id_below_minimum_is_rejected(client, db):
 
     response = client.post("/me/sessions", json={"item_id": 0}, headers={"Authorization": f"Bearer {token}"})
 
-    assert_validation_error(response, SESSIONS_RESPONSES)
+    assert_validation_error(response, "/me/sessions")
 
 
 def test_reader_id_in_session_request_body_is_rejected(client, db):  # AUTH-06
@@ -70,7 +62,7 @@ def test_reader_id_in_session_request_body_is_rejected(client, db):  # AUTH-06
         headers={"Authorization": f"Bearer {token}"},
     )
 
-    assert_validation_error(response, SESSIONS_RESPONSES)
+    assert_validation_error(response, "/me/sessions")
 
 
 # --- /me/loans ---------------------------------------------------------------
@@ -82,7 +74,7 @@ def test_borrow_without_item_id_is_rejected(client, db):
 
     response = client.post("/me/loans", json={}, headers={"Authorization": f"Bearer {token}"})
 
-    assert_validation_error(response, LOANS_RESPONSES)
+    assert_validation_error(response, "/me/loans")
 
 
 def test_borrow_with_item_id_below_minimum_is_rejected(client, db):
@@ -91,7 +83,7 @@ def test_borrow_with_item_id_below_minimum_is_rejected(client, db):
 
     response = client.post("/me/loans", json={"item_id": 0}, headers={"Authorization": f"Bearer {token}"})
 
-    assert_validation_error(response, LOANS_RESPONSES)
+    assert_validation_error(response, "/me/loans")
 
 
 def test_reader_id_in_loan_request_body_is_rejected(client, db):  # AUTH-06, CC-46
@@ -108,4 +100,4 @@ def test_reader_id_in_loan_request_body_is_rejected(client, db):  # AUTH-06, CC-
         headers={"Authorization": f"Bearer {token}"},
     )
 
-    assert_validation_error(response, LOANS_RESPONSES)
+    assert_validation_error(response, "/me/loans")

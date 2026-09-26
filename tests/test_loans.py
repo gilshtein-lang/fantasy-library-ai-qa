@@ -8,32 +8,30 @@ from openapi_spec_validator import validate as validate_openapi
 
 from app.main import app
 from app.models import Loan
-from app.rules.loan import LEVEL_LIMITS
+from app.rules.loan import HALL_CLOSING, HALL_OPENING, LEVEL_LIMITS, LOAN_TERM_DAYS
 
 from .conftest import (
+    CONTRACT,
     TEST_DAY,
+    assert_error_response,
     borrow,
     make_book,
     make_grimoire,
     make_librarian,
     make_reader,
-    resolve_schema_ref,
     return_loan,
+    schema_for,
 )
-
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-LOANS_RESPONSES = CONTRACT["paths"]["/me/loans"]["post"]["responses"]
-RETURN_RESPONSES = CONTRACT["paths"]["/me/loans/{loan_id}/return"]["post"]["responses"]
 
 WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
 
 
 def borrow_schema(status_code: int) -> dict:
-    return resolve_schema_ref(CONTRACT, LOANS_RESPONSES[str(status_code)]["content"]["application/json"]["schema"])
+    return schema_for("/me/loans", "post", status_code)
 
 
 def return_schema(status_code: int) -> dict:
-    return resolve_schema_ref(CONTRACT, RETURN_RESPONSES[str(status_code)]["content"]["application/json"]["schema"])
+    return schema_for("/me/loans/{loan_id}/return", "post", status_code)
 
 
 def assert_borrowed(response, db) -> dict:
@@ -45,12 +43,7 @@ def assert_borrowed(response, db) -> dict:
 
 
 def assert_rejected(response, status_code: int, db, expected_fragment: str | None = None, *, existing_loans: int = 0) -> None:
-    assert response.status_code == status_code
-    body = response.json()
-    validate(body, borrow_schema(status_code))
-    assert "detail" in body
-    if expected_fragment is not None:
-        assert expected_fragment in body["detail"]  # LOAN-10: the message states the reason
+    assert_error_response(response, status_code, "/me/loans", "post", expected_fragment=expected_fragment)
     assert db.query(Loan).count() == existing_loans  # the rejection created nothing
 
 
@@ -61,15 +54,8 @@ def test_contract_is_valid_openapi():
 # --- LOAN-01, LOAN-04, LOAN-05: happy path, due date per level ---------------
 
 
-@pytest.mark.parametrize(
-    "level, term_days",
-    [
-        pytest.param("apprentice", 7, id="apprentice 7 days"),
-        pytest.param("mage", 14, id="mage 14 days"),
-        pytest.param("archmage", 21, id="archmage 21 days"),
-    ],
-)
-def test_borrow_sets_due_date_from_the_readers_level(client, db, level, term_days):  # LOAN-04
+@pytest.mark.parametrize("level", ["apprentice", "mage", "archmage"])
+def test_borrow_sets_due_date_from_the_readers_level(client, db, level):  # LOAN-04
     reader = make_reader(db, level, WITHIN_HALL_HOURS)
     book = make_book(db)
 
@@ -77,7 +63,7 @@ def test_borrow_sets_due_date_from_the_readers_level(client, db, level, term_day
 
     body = assert_borrowed(response, db)
     assert body["borrowed_at"] == WITHIN_HALL_HOURS.isoformat()
-    assert body["due_at"] == (TEST_DAY + timedelta(days=term_days)).isoformat()
+    assert body["due_at"] == (TEST_DAY + timedelta(days=LOAN_TERM_DAYS[level])).isoformat()
     stored = db.query(Loan).filter_by(id=body["loan_id"]).one()
     assert stored.reader_id == reader.id
     assert stored.item_id == book.id
@@ -157,10 +143,10 @@ def test_borrow_nonexistent_item_is_rejected(client, db):
 @pytest.mark.parametrize(
     "moment, accepted",
     [
-        pytest.param(datetime.combine(TEST_DAY, time(9, 59, 59)), False, id="09:59:59 too early"),
-        pytest.param(datetime.combine(TEST_DAY, time(10, 0, 0)), True, id="10:00:00 opening"),
-        pytest.param(datetime.combine(TEST_DAY, time(19, 59, 59)), True, id="19:59:59 last moment"),
-        pytest.param(datetime.combine(TEST_DAY, time(20, 0, 0)), False, id="20:00:00 closed"),
+        pytest.param(datetime.combine(TEST_DAY, HALL_OPENING) - timedelta(seconds=1), False, id="one second before opening"),
+        pytest.param(datetime.combine(TEST_DAY, HALL_OPENING), True, id="opening"),
+        pytest.param(datetime.combine(TEST_DAY, HALL_CLOSING) - timedelta(seconds=1), True, id="one second before closing"),
+        pytest.param(datetime.combine(TEST_DAY, HALL_CLOSING), False, id="closing"),
     ],
 )
 def test_borrow_hall_hours_boundaries(client, db, moment, accepted):  # LOAN-11

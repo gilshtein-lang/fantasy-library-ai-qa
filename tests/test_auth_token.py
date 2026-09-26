@@ -1,32 +1,19 @@
 from datetime import datetime, timedelta
-from pathlib import Path
 
-import yaml
 from jsonschema import validate
 
 from app.models import Token
 
-from .conftest import NONEXISTENT_ITEM_ID, login, make_reader
-
-CONTRACT = yaml.safe_load((Path(__file__).parent.parent / "openapi.yaml").read_text())
-SESSIONS_RESPONSES = CONTRACT["paths"]["/me/sessions"]["post"]["responses"]
-LOGOUT_RESPONSES = CONTRACT["paths"]["/auth/logout"]["post"]["responses"]
-
-
-def sessions_schema(status_code: int) -> dict:
-    return SESSIONS_RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
+from .conftest import NONEXISTENT_ITEM_ID, assert_error_response, login, make_reader, schema_for
 
 
 def logout_schema(status_code: int) -> dict:
-    return LOGOUT_RESPONSES[str(status_code)]["content"]["application/json"]["schema"]
+    return schema_for("/auth/logout", "post", status_code)
 
 
 def assert_unauthenticated_for_sessions(response) -> None:
     """AUTH-04, AUTH-07, AUTH-08: every way to fail authentication looks the same at the boundary."""
-    assert response.status_code == 401
-    body = response.json()
-    validate(body, sessions_schema(401))
-    assert "detail" in body
+    assert_error_response(response, 401, "/me/sessions", "post")
 
 
 def request_sessions_with_token(client, token: str | None):
