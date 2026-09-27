@@ -1,6 +1,6 @@
 from jsonschema import validate
 
-from .conftest import login, make_book, make_grimoire, make_reader, schema_for
+from .conftest import login, make_book, make_grimoire, make_librarian, make_reader, schema_for
 
 
 def assert_validation_error(response, path: str, method: str = "post") -> None:
@@ -101,3 +101,43 @@ def test_reader_id_in_loan_request_body_is_rejected(client, db):  # AUTH-06, CC-
     )
 
     assert_validation_error(response, "/me/loans")
+
+
+# --- /readers/{reader_id}/level ------------------------------------------------
+
+
+def test_change_level_without_level_field_is_rejected(client, db):  # LVL-02: level can't be unset
+    librarian = make_librarian(db)
+    reader = make_reader(db)
+    token = login(client, librarian)
+
+    response = client.patch(
+        f"/readers/{reader.id}/level", json={}, headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert_validation_error(response, "/readers/{reader_id}/level", method="patch")
+
+
+def test_change_level_with_an_unknown_value_is_rejected(client, db):  # LVL-01: exactly three levels
+    librarian = make_librarian(db)
+    reader = make_reader(db)
+    token = login(client, librarian)
+
+    response = client.patch(
+        f"/readers/{reader.id}/level",
+        json={"level": "wizard"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert_validation_error(response, "/readers/{reader_id}/level", method="patch")
+
+
+def test_change_level_with_reader_id_below_minimum_is_rejected(client, db):
+    librarian = make_librarian(db)
+    token = login(client, librarian)
+
+    response = client.patch(
+        "/readers/0/level", json={"level": "mage"}, headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert_validation_error(response, "/readers/{reader_id}/level", method="patch")

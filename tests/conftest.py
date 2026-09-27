@@ -47,6 +47,9 @@ TEST_DAY = date(2026, 9, 24)
 # An item id guaranteed not to exist, since every test starts from empty tables.
 NONEXISTENT_ITEM_ID = 999999
 
+# Same guarantee, for a user id (readers/librarians share the users table).
+NONEXISTENT_USER_ID = 999999
+
 _unique = itertools.count(1)
 
 

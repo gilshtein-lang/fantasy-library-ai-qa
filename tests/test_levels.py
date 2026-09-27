@@ -6,6 +6,7 @@ from jsonschema import validate
 from app.rules.loan import LEVEL_LIMITS
 
 from .conftest import (
+    NONEXISTENT_USER_ID,
     TEST_DAY,
     assert_error_response,
     borrow,
@@ -132,3 +133,25 @@ def test_level_change_does_not_alter_due_dates_of_existing_loans(client, db):
 
     returned = return_loan(client, reader, loan["loan_id"]).json()
     assert returned["due_at"] == loan["due_at"]
+
+
+# --- Only a reader has a level to change --------------------------------------
+
+
+def test_change_level_for_a_nonexistent_reader_is_rejected(client, db):
+    librarian = make_librarian(db)
+
+    response = change_level(client, librarian, NONEXISTENT_USER_ID, "mage")
+
+    assert_error_response(response, 404, LEVEL_PATH, "patch")
+
+
+def test_change_level_for_a_librarian_id_is_rejected(client, db):
+    """A librarian has no level (LVL-02 is a reader-only guarantee): using a
+    librarian's own id as the target looks exactly like an unknown reader."""
+    librarian = make_librarian(db)
+    other_librarian = make_librarian(db)
+
+    response = change_level(client, librarian, other_librarian.id, "mage")
+
+    assert_error_response(response, 404, LEVEL_PATH, "patch")
