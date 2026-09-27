@@ -157,6 +157,16 @@ def change_level(client, acting_user: User, reader_id: int, new_level: str):
     )
 
 
+def add_item(client, acting_user: User, title: str, kind: str):
+    """Call POST /items as `acting_user` (typically a librarian)."""
+    token = login(client, acting_user)
+    return client.post(
+        "/items",
+        json={"title": title, "kind": kind},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
 def resolve_schema_ref(contract: dict, schema: dict) -> dict:
     """Resolve a local '#/...' $ref against `contract`; jsonschema.validate can't do this itself."""
     if "$ref" in schema:

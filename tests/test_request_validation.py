@@ -153,3 +153,37 @@ def test_change_level_with_reader_id_below_minimum_is_rejected(client, db):
     )
 
     assert_validation_error(response, "/readers/{reader_id}/level", method="patch")
+
+
+# --- /items ---------------------------------------------------------------------
+
+
+def test_add_item_with_an_unknown_kind_is_rejected(client, db):  # CAT-01: an item is a book or a grimoire
+    librarian = make_librarian(db)
+    token = login(client, librarian)
+
+    response = client.post(
+        "/items", json={"title": "Mystery", "kind": "scroll"}, headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert_validation_error(response, "/items")
+
+
+def test_add_item_without_a_title_is_rejected(client, db):
+    librarian = make_librarian(db)
+    token = login(client, librarian)
+
+    response = client.post("/items", json={"kind": "book"}, headers={"Authorization": f"Bearer {token}"})
+
+    assert_validation_error(response, "/items")
+
+
+def test_add_item_with_an_empty_title_is_rejected(client, db):
+    librarian = make_librarian(db)
+    token = login(client, librarian)
+
+    response = client.post(
+        "/items", json={"title": "", "kind": "book"}, headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert_validation_error(response, "/items")

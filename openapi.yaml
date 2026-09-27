@@ -132,6 +132,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationError"
+  /items:
+    post:
+      operationId: addItem
+      summary: Add an item to the catalog (librarian only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, kind]
+              additionalProperties: false
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                kind:
+                  type: string
+                  enum: [book, grimoire]
+      responses:
+        "201":
+          description: Item added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item_id, title, kind, copies]
+                additionalProperties: false
+                properties:
+                  item_id:
+                    type: integer
+                  title:
+                    type: string
+                  kind:
+                    type: string
+                    enum: [book, grimoire]
+                  copies:
+                    type: integer
+        "401":
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The requester is not a librarian
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Request body is missing title/kind, kind is not book/grimoire, title is empty, or the body has an unknown field
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
   /readers/{reader_id}/level:
     patch:
       operationId: changeReaderLevel
