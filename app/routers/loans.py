@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
 
 from ..clock import now_for
@@ -76,10 +77,17 @@ def borrow_book(
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)  # LOAN-02
 
+    # LOAN-13: same technique as GRM-10 — a dummy UPDATE takes a write lock on this
+    # book's row (a different book's row is untouched, so unrelated borrows still
+    # proceed in parallel), making the availability-check-then-insert below atomic
+    # across concurrent requests for the same book.
+    db.execute(update(Item).where(Item.id == item.id).values(title=Item.title))
+
     active_loans_for_item = db.query(Loan).filter(Loan.item_id == item.id, Loan.returned_at.is_(None)).count()
     available_copies = item.copies - active_loans_for_item
     reason = availability_rejection(available_copies)
     if reason is not None:
+        db.rollback()  # release the lock promptly instead of holding it until close()
         raise HTTPException(status_code=409, detail=reason)  # LOAN-13
 
     loan = Loan(

@@ -2,6 +2,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
 
 from ..clock import now_for
@@ -72,6 +73,13 @@ def start_session(
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)
 
+    # GRM-10: a dummy UPDATE takes a write lock on this row that a plain SELECT can't
+    # get on SQLite, and is equivalent in effect to SELECT ... FOR UPDATE on Postgres.
+    # This makes the busy-check-then-insert below atomic across concurrent requests
+    # for the *same* grimoire (a different grimoire's row is untouched, so GRM-04's
+    # per-grimoire limit still allows those in parallel, per CC-14).
+    db.execute(update(Item).where(Item.id == item.id).values(title=Item.title))
+
     active = (
         db.query(GrimoireSession)
         .filter(GrimoireSession.item_id == item.id, GrimoireSession.ends_at > started_at)
@@ -80,6 +88,7 @@ def start_session(
     )
     reason = busy_rejection(started_at, active.ends_at if active else None)
     if reason is not None:
+        db.rollback()  # release the lock promptly instead of holding it until close()
         raise HTTPException(status_code=409, detail=reason)
 
     session = GrimoireSession(
