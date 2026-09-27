@@ -1,11 +1,12 @@
 from fastapi import FastAPI
 
 from .db import Base, engine
-from .routers import auth, loans, sessions
+from .routers import auth, levels, loans, sessions
 
 Base.metadata.create_all(engine)  # tables from models at start, no migrations
 
 app = FastAPI(title="Fantasy Library")
 app.include_router(auth.router)
+app.include_router(levels.router)
 app.include_router(loans.router)
 app.include_router(sessions.router)

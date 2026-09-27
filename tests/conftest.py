@@ -136,6 +136,16 @@ def return_loan(client, user: User, loan_id: int):
     )
 
 
+def change_level(client, acting_user: User, reader_id: int, new_level: str):
+    """Call PATCH /readers/{reader_id}/level as `acting_user` (typically a librarian)."""
+    token = login(client, acting_user)
+    return client.patch(
+        f"/readers/{reader_id}/level",
+        json={"level": new_level},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
 def resolve_schema_ref(contract: dict, schema: dict) -> dict:
     """Resolve a local '#/...' $ref against `contract`; jsonschema.validate can't do this itself."""
     if "$ref" in schema:

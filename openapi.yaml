@@ -132,6 +132,78 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationError"
+  /readers/{reader_id}/level:
+    patch:
+      operationId: changeReaderLevel
+      summary: Change a reader's level (librarian only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reader_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level]
+              additionalProperties: false
+              properties:
+                level:
+                  type: string
+                  enum: [apprentice, mage, archmage]
+      responses:
+        "200":
+          description: Level changed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reader_id, level]
+                additionalProperties: false
+                properties:
+                  reader_id:
+                    type: integer
+                  level:
+                    type: string
+                    enum: [apprentice, mage, archmage]
+        "401":
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The requester is not a librarian
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No such reader (includes a reader_id that belongs to a librarian)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The downgrade is rejected because books on loan exceed the new level's limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >-
+            Request body is missing level, level is not one of the three values, reader_id is
+            below the minimum, or the body has an unknown field
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
   /me/loans:
     post:
       operationId: borrowBook
