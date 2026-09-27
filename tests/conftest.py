@@ -1,7 +1,7 @@
 import itertools
 import os
 import tempfile
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 
 # The database is chosen before the application is imported.
@@ -48,7 +48,15 @@ TEST_DAY = date(2026, 9, 24)
 NONEXISTENT_ITEM_ID = 999999
 
 # Same guarantee, for a user id (readers/librarians share the users table).
-NONEXISTENT_USER_ID = 999999
+# Deliberately a different literal from NONEXISTENT_ITEM_ID so a test failure's
+# traceback can't be misread as the two ids having been confused with each other.
+NONEXISTENT_USER_ID = 999998
+
+# A moment safely inside hall hours (10:00-20:00) and inside the grimoire session
+# start window (10:00-17:00), shared so every test file picks the same one instead
+# of each re-deriving its own "any time that works" value.
+WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
+OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
 
 _unique = itertools.count(1)
 

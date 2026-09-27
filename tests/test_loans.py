@@ -1,8 +1,6 @@
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 
 import pytest
-import yaml
 from jsonschema import validate
 from openapi_spec_validator import validate as validate_openapi
 
@@ -13,6 +11,7 @@ from app.rules.loan import HALL_CLOSING, HALL_OPENING, LEVEL_LIMITS, LOAN_TERM_D
 from .conftest import (
     CONTRACT,
     TEST_DAY,
+    WITHIN_HALL_HOURS,
     assert_error_response,
     borrow,
     make_book,
@@ -21,9 +20,8 @@ from .conftest import (
     make_reader,
     return_loan,
     schema_for,
+    start_session,
 )
-
-WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
 
 
 def borrow_schema(status_code: int) -> dict:
@@ -251,6 +249,31 @@ def test_limit_recovers_after_returning_a_book(client, db):  # CC-23
     response = borrow(client, apprentice, make_book(db).id)
 
     assert_borrowed(response, db)
+
+
+# --- GRM-09: a grimoire session doesn't count toward the book limit -----------
+
+
+def test_reader_at_the_book_limit_can_still_start_a_grimoire_session(client, db):
+    apprentice = make_reader(db, "apprentice", WITHIN_HALL_HOURS)  # limit 2, level too low anyway
+    mage = make_reader(db, "mage", WITHIN_HALL_HOURS)  # limit 5, and allowed to start a session
+    for _ in range(LEVEL_LIMITS["mage"]):
+        assert borrow(client, mage, make_book(db).id).status_code == 201
+
+    response = start_session(client, mage, make_grimoire(db).id)
+
+    assert response.status_code == 201
+
+
+def test_reader_with_an_active_session_can_still_borrow_up_to_the_full_limit(client, db):
+    mage = make_reader(db, "mage", WITHIN_HALL_HOURS)  # limit 5
+    start_session(client, mage, make_grimoire(db).id)
+
+    for _ in range(LEVEL_LIMITS["mage"]):
+        assert borrow(client, mage, make_book(db).id).status_code == 201
+
+    response = borrow(client, mage, make_book(db).id)  # one more: now over the limit
+    assert_error_response(response, 409, "/me/loans", "post", expected_fragment="limit")
 
 
 # --- Rule order among the 409-family checks (duplicate, limit, availability) -

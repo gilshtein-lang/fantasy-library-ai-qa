@@ -1,12 +1,9 @@
-from datetime import datetime, time
-
 from jsonschema import validate
-
-from app.rules.grimoire import OPENING
 
 from .conftest import (
     NONEXISTENT_ITEM_ID,
-    TEST_DAY,
+    OUTSIDE_HALL_HOURS,
+    WITHIN_HALL_HOURS,
     assert_error_response,
     make_book,
     make_grimoire,
@@ -15,9 +12,6 @@ from .conftest import (
     schema_for,
     start_session,
 )
-
-WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(OPENING.hour + 2))
-OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
 
 
 def schema_of(status_code: int) -> dict:

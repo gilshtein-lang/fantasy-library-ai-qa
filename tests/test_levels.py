@@ -1,28 +1,25 @@
-from datetime import datetime, time
-
 import pytest
 from jsonschema import validate
 
+from app.models import GrimoireSession
 from app.rules.loan import LEVEL_LIMITS
 
 from .conftest import (
     NONEXISTENT_USER_ID,
-    TEST_DAY,
+    WITHIN_HALL_HOURS,
     assert_error_response,
     borrow,
     change_level,
     make_book,
+    make_grimoire,
     make_librarian,
     make_reader,
     return_loan,
     schema_for,
+    start_session,
 )
 
 LEVEL_PATH = "/readers/{reader_id}/level"
-
-# Borrowing (used here only as setup) requires hall hours; the level-change
-# endpoint itself has no hall-hours restriction (only LOAN-11 and GRM-03 do).
-WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
 
 
 def schema_of(status_code: int) -> dict:
@@ -105,7 +102,7 @@ def test_reader_cannot_change_another_readers_level(client, db):
 
     response = change_level(client, reader, other_reader.id, "mage")
 
-    assert_error_response(response, 403, LEVEL_PATH, "patch")
+    assert_error_response(response, 403, LEVEL_PATH, "patch", expected_fragment="librarian")
     db.refresh(other_reader)
     assert other_reader.level == "apprentice"
 
@@ -115,7 +112,7 @@ def test_reader_cannot_change_their_own_level(client, db):
 
     response = change_level(client, reader, reader.id, "archmage")
 
-    assert_error_response(response, 403, LEVEL_PATH, "patch")
+    assert_error_response(response, 403, LEVEL_PATH, "patch", expected_fragment="librarian")
     db.refresh(reader)
     assert reader.level == "apprentice"
 
@@ -135,6 +132,20 @@ def test_level_change_does_not_alter_due_dates_of_existing_loans(client, db):
     assert returned["due_at"] == loan["due_at"]
 
 
+def test_level_downgrade_does_not_alter_due_dates_of_existing_loans(client, db):
+    """LVL-07 in the other direction: a downgrade also leaves due dates alone,
+    even though (unlike an upgrade) it runs the books-on-loan limit check first."""
+    librarian = make_librarian(db)
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    loan = borrow(client, reader, make_book(db).id).json()  # 1 loan, within apprentice's limit of 2
+
+    response = change_level(client, librarian, reader.id, "apprentice")
+    assert response.status_code == 200
+
+    returned = return_loan(client, reader, loan["loan_id"]).json()
+    assert returned["due_at"] == loan["due_at"]  # still the mage-term due date, not recomputed
+
+
 # --- Only a reader has a level to change --------------------------------------
 
 
@@ -143,7 +154,7 @@ def test_change_level_for_a_nonexistent_reader_is_rejected(client, db):
 
     response = change_level(client, librarian, NONEXISTENT_USER_ID, "mage")
 
-    assert_error_response(response, 404, LEVEL_PATH, "patch")
+    assert_error_response(response, 404, LEVEL_PATH, "patch", expected_fragment="Reader")
 
 
 def test_change_level_for_a_librarian_id_is_rejected(client, db):
@@ -154,4 +165,63 @@ def test_change_level_for_a_librarian_id_is_rejected(client, db):
 
     response = change_level(client, librarian, other_librarian.id, "mage")
 
-    assert_error_response(response, 404, LEVEL_PATH, "patch")
+    assert_error_response(response, 404, LEVEL_PATH, "patch", expected_fragment="Reader")
+
+
+def test_reader_rejected_even_for_a_nonexistent_reader_id(client, db):
+    """Role is checked before the reader lookup, same as elsewhere (see
+    test_librarian_rejected_even_for_a_nonexistent_item): wrong role is 403,
+    not 404, even when the target id doesn't exist at all."""
+    reader = make_reader(db, "mage")
+
+    response = change_level(client, reader, NONEXISTENT_USER_ID, "mage")
+
+    assert_error_response(response, 403, LEVEL_PATH, "patch", expected_fragment="librarian")
+
+
+# --- Setting a reader's level to their current level ("no-op") ----------------
+
+
+def test_setting_a_readers_level_to_its_current_level_is_allowed(client, db):
+    """The spec doesn't address this case explicitly. It has only one sane
+    outcome in practice (a reader's books_on_loan can never exceed their own
+    current level's limit, so even reading this as a "downgrade" would still
+    pass the limit check) — this test simply pins that outcome down."""
+    librarian = make_librarian(db)
+    reader = make_reader(db, "mage")
+
+    response = change_level(client, librarian, reader.id, "mage")
+
+    assert response.status_code == 200
+    db.refresh(reader)
+    assert reader.level == "mage"
+
+
+# --- GRM-08: a downgrade mid-session doesn't end the session, but blocks the next one
+
+
+def test_downgrade_during_an_active_session_does_not_end_it(client, db):
+    librarian = make_librarian(db)
+    mage = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    grimoire = make_grimoire(db)
+    session = start_session(client, mage, grimoire.id).json()
+
+    response = change_level(client, librarian, mage.id, "apprentice")
+
+    assert response.status_code == 200
+    stored = db.query(GrimoireSession).filter_by(id=session["session_id"]).one()
+    assert stored.ends_at.isoformat() == session["ends_at"]
+
+
+def test_reader_cannot_start_a_new_session_after_being_downgraded_mid_session(client, db):
+    librarian = make_librarian(db)
+    mage = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    first_grimoire = make_grimoire(db)
+    second_grimoire = make_grimoire(db)
+    start_session(client, mage, first_grimoire.id)
+    change_level(client, librarian, mage.id, "apprentice")
+
+    response = start_session(client, mage, second_grimoire.id)  # a different, free grimoire
+
+    assert response.status_code == 403
+    assert "Mage" in response.json()["detail"]  # rejected on level, not on being busy

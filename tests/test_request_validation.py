@@ -1,6 +1,16 @@
 from jsonschema import validate
 
-from .conftest import login, make_book, make_grimoire, make_librarian, make_reader, schema_for
+from app.models import GrimoireSession, Loan
+
+from .conftest import (
+    NONEXISTENT_USER_ID,
+    login,
+    make_book,
+    make_grimoire,
+    make_librarian,
+    make_reader,
+    schema_for,
+)
 
 
 def assert_validation_error(response, path: str, method: str = "post") -> None:
@@ -58,11 +68,12 @@ def test_reader_id_in_session_request_body_is_rejected(client, db):  # AUTH-06
 
     response = client.post(
         "/me/sessions",
-        json={"item_id": grimoire.id, "reader_id": 999999},
+        json={"item_id": grimoire.id, "reader_id": NONEXISTENT_USER_ID},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert_validation_error(response, "/me/sessions")
+    assert db.query(GrimoireSession).count() == 0
 
 
 # --- /me/loans ---------------------------------------------------------------
@@ -96,11 +107,12 @@ def test_reader_id_in_loan_request_body_is_rejected(client, db):  # AUTH-06, CC-
 
     response = client.post(
         "/me/loans",
-        json={"item_id": book.id, "reader_id": 999999},
+        json={"item_id": book.id, "reader_id": NONEXISTENT_USER_ID},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert_validation_error(response, "/me/loans")
+    assert db.query(Loan).count() == 0
 
 
 # --- /readers/{reader_id}/level ------------------------------------------------

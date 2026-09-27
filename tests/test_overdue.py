@@ -1,9 +1,11 @@
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 
 from app.models import GrimoireSession, Loan
 
 from .conftest import (
+    OUTSIDE_HALL_HOURS,
     TEST_DAY,
+    WITHIN_HALL_HOURS,
     assert_error_response,
     borrow,
     make_book,
@@ -12,9 +14,6 @@ from .conftest import (
     return_loan,
     start_session,
 )
-
-WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
-OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
 
 
 def age_loan_past_due(db, loan_id: int, *, days_past_due: int) -> None:
@@ -43,7 +42,7 @@ def make_overdue_loan(db, reader, *, days_past_due: int) -> Loan:
 # --- OVD-01, OVD-02, OVD-03: the due-date boundary ----------------------------
 
 
-def test_loan_not_overdue_on_its_due_date(client, db):  # CC-18 for borrowing
+def test_loan_not_overdue_on_its_due_date(client, db):  # CC-34
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
     loan = borrow(client, reader, make_book(db).id).json()
     age_loan_past_due(db, loan["loan_id"], days_past_due=0)  # due today, not yet overdue
