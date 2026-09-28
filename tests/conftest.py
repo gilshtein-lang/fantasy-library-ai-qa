@@ -183,6 +183,20 @@ def my_status(client, user: User):
     return client.get("/me/status", headers={"Authorization": f"Bearer {token}"})
 
 
+def set_clock(db, user: User, moment: datetime) -> None:
+    """Fix `user`'s clock at `moment` (CLK-03), the way every boundary test moves a reader in time."""
+    user.clock_time = moment
+    db.commit()
+
+
+def status_at(client, db, reader: User, moment: datetime) -> dict:
+    """The reader's own status (CAT-06) as seen when their clock shows `moment`."""
+    set_clock(db, reader, moment)
+    response = my_status(client, reader)
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
 def add_item(client, acting_user: User, title: str, kind: str):
     """Call POST /items as `acting_user` (typically a librarian)."""
     token = login(client, acting_user)

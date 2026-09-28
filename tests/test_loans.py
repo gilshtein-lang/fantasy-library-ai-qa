@@ -381,33 +381,6 @@ def test_return_allowed_outside_hall_hours(client, db):
     assert response.status_code == 200
 
 
-# --- CC-37: return exactly at the due-date boundary --------------------------
-
-
-def test_return_works_on_the_due_date_itself(client, db):  # CC-37
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = assert_borrowed(borrow(client, reader, make_book(db).id), db)
-    due = date.fromisoformat(loan["due_at"])
-
-    reader.clock_time = datetime.combine(due, time(23, 59, 59))  # last moment, not yet overdue
-    db.commit()
-    response = return_loan(client, reader, loan["loan_id"])
-
-    assert response.status_code == 200
-
-
-def test_return_works_the_day_after_becoming_overdue(client, db):  # CC-37
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = assert_borrowed(borrow(client, reader, make_book(db).id), db)
-    due = date.fromisoformat(loan["due_at"])
-
-    reader.clock_time = datetime.combine(due + timedelta(days=1), time(0, 0, 0))  # now overdue
-    db.commit()
-    response = return_loan(client, reader, loan["loan_id"])  # LOAN-08: unrestricted regardless
-
-    assert response.status_code == 200
-
-
 # --- LOAN-09: no endpoint renews or extends a loan ----------------------------
 
 

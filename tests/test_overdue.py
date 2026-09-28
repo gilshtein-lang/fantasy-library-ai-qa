@@ -1,6 +1,9 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+
+import pytest
 
 from app.models import GrimoireSession, Loan
+from app.rules.loan import LOAN_TERM_DAYS
 
 from .conftest import (
     OUTSIDE_HALL_HOURS,
@@ -14,6 +17,7 @@ from .conftest import (
     make_reader,
     return_loan,
     start_session,
+    status_at,
 )
 
 
@@ -214,3 +218,64 @@ def test_returning_an_overdue_loan_is_itself_unrestricted(client, db):  # LOAN-0
     response = return_loan(client, reader, overdue["loan_id"])  # returning while blocked must still work
 
     assert response.status_code == 200
+
+
+# --- OVD-01, OVD-02, OVD-03: the overdue boundary, second by second ----------
+# Every test here borrows through the API and then moves only the reader's clock,
+# so the whole chain (borrow -> due date -> status) is checked, not a back-dated row.
+
+
+def last_second_of(day) -> datetime:
+    return datetime.combine(day, time(23, 59, 59))
+
+
+def first_second_of(day) -> datetime:
+    return datetime.combine(day, time(0, 0, 0))
+
+
+def assert_state(status: dict, *, overdue: bool) -> None:
+    assert status["blocked"] is overdue
+    assert [entry["overdue"] for entry in status["open_loans"]] == [overdue]
+
+
+@pytest.mark.parametrize("level", ["apprentice", "mage", "archmage"])
+def test_loan_becomes_overdue_at_the_first_second_after_the_due_date(client, db, level):  # CC-28, CC-29, CC-30
+    reader = make_reader(db, level, WITHIN_HALL_HOURS)
+    loan = borrow(client, reader, make_book(db).id).json()
+    due = TEST_DAY + timedelta(days=LOAN_TERM_DAYS[level])
+    assert loan["due_at"] == due.isoformat()
+
+    assert_state(status_at(client, db, reader, last_second_of(due)), overdue=False)
+    assert_state(status_at(client, db, reader, first_second_of(due + timedelta(days=1))), overdue=True)
+
+
+def test_overdue_boundary_across_a_month_and_year_change(client, db):  # CC-31
+    reader = make_reader(db, "archmage", datetime(2026, 12, 25, 11, 0, 0))
+    borrow(client, reader, make_book(db).id)
+
+    assert_state(status_at(client, db, reader, datetime(2027, 1, 15, 23, 59, 59)), overdue=False)
+    assert_state(status_at(client, db, reader, datetime(2027, 1, 16, 0, 0, 0)), overdue=True)
+
+
+def test_returning_on_the_last_second_of_the_due_date_never_blocks_the_reader(client, db):  # CC-37
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    loan = borrow(client, reader, make_book(db).id).json()
+    last_second = last_second_of(TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"]))
+    assert_state(status_at(client, db, reader, last_second), overdue=False)
+
+    response = return_loan(client, reader, loan["loan_id"])
+
+    assert response.status_code == 200
+    assert status_at(client, db, reader, last_second) == {"blocked": False, "open_loans": [], "active_session": None}
+
+
+def test_returning_on_the_first_overdue_second_lifts_the_block_from_that_moment(client, db):  # CC-37
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    loan = borrow(client, reader, make_book(db).id).json()
+    first_overdue = first_second_of(TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"] + 1))
+    assert_state(status_at(client, db, reader, first_overdue), overdue=True)  # blocked until it is returned
+
+    response = return_loan(client, reader, loan["loan_id"])  # LOAN-08: returning is unrestricted
+
+    assert response.status_code == 200
+    assert status_at(client, db, reader, first_overdue) == {"blocked": False, "open_loans": [], "active_session": None}
