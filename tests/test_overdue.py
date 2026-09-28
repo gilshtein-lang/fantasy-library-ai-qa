@@ -6,6 +6,7 @@ from .conftest import (
     OUTSIDE_HALL_HOURS,
     TEST_DAY,
     WITHIN_HALL_HOURS,
+    age_loan_past_due,
     assert_error_response,
     borrow,
     make_book,
@@ -14,14 +15,6 @@ from .conftest import (
     return_loan,
     start_session,
 )
-
-
-def age_loan_past_due(db, loan_id: int, *, days_past_due: int) -> None:
-    """Backdate a loan so it is `days_past_due` days overdue, the same way AUTH-08
-    ages a token: writing directly to the stored row rather than waiting for real time."""
-    loan = db.query(Loan).filter_by(id=loan_id).one()
-    loan.due_at = TEST_DAY - timedelta(days=days_past_due)
-    db.commit()
 
 
 def make_overdue_loan(db, reader, *, days_past_due: int) -> Loan:

@@ -9,7 +9,7 @@ from ..clock import now_for
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import GrimoireSession, Item, User
-from ..queries import reader_has_overdue_loan
+from ..queries import reader_active_session, reader_has_overdue_loan
 from ..rules.grimoire import (
     busy_rejection,
     hours_rejection,
@@ -63,12 +63,7 @@ def start_session(
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)
 
-    readers_active = (
-        db.query(GrimoireSession)
-        .filter(GrimoireSession.reader_id == reader.id, GrimoireSession.ends_at > started_at)
-        .order_by(GrimoireSession.ends_at.desc())
-        .first()
-    )
+    readers_active = reader_active_session(db, reader.id, started_at)
     reason = reader_busy_rejection(started_at, readers_active.ends_at if readers_active else None)
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)

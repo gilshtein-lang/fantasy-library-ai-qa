@@ -190,6 +190,159 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationError"
+    get:
+      operationId: listItems
+      summary: View the catalog (any authenticated user)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [item_id, title, kind, copies]
+                  additionalProperties: false
+                  properties:
+                    item_id:
+                      type: integer
+                    title:
+                      type: string
+                    kind:
+                      type: string
+                      enum: [book, grimoire]
+                    copies:
+                      type: integer
+        "401":
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /items/{item_id}:
+    delete:
+      operationId: removeItem
+      summary: Remove an item from the catalog (librarian only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: item_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Item removed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item_id, title, kind]
+                additionalProperties: false
+                properties:
+                  item_id:
+                    type: integer
+                  title:
+                    type: string
+                  kind:
+                    type: string
+                    enum: [book, grimoire]
+        "401":
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The requester is not a librarian
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No such item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: A copy is on loan, or (for a grimoire) it is in an active session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: item_id is below the minimum
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+  /me/status:
+    get:
+      operationId: myStatus
+      summary: The reader's own status (reader only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Open loans, block state and active session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [blocked, open_loans, active_session]
+                additionalProperties: false
+                properties:
+                  blocked:
+                    type: boolean
+                  open_loans:
+                    type: array
+                    items:
+                      type: object
+                      required: [loan_id, item_id, due_at, overdue]
+                      additionalProperties: false
+                      properties:
+                        loan_id:
+                          type: integer
+                        item_id:
+                          type: integer
+                        due_at:
+                          type: string
+                          format: date
+                        overdue:
+                          type: boolean
+                  active_session:
+                    oneOf:
+                      - nullable: true
+                        enum: [null]
+                      - type: object
+                        required: [session_id, item_id, ends_at]
+                        additionalProperties: false
+                        properties:
+                          session_id:
+                            type: integer
+                          item_id:
+                            type: integer
+                          ends_at:
+                            type: string
+                            format: date-time
+        "401":
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The requester is not a reader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /readers/{reader_id}/level:
     patch:
       operationId: changeReaderLevel

@@ -1,7 +1,7 @@
 import itertools
 import os
 import tempfile
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 # The database is chosen before the application is imported.
@@ -15,7 +15,7 @@ from jsonschema import validate  # noqa: E402
 
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Item, User  # noqa: E402
+from app.models import Item, Loan, User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 
 
@@ -155,6 +155,32 @@ def change_level(client, acting_user: User, reader_id: int, new_level: str):
         json={"level": new_level},
         headers={"Authorization": f"Bearer {token}"},
     )
+
+
+def age_loan_past_due(db, loan_id: int, *, days_past_due: int) -> None:
+    """Backdate a loan so it is `days_past_due` days overdue, the same way AUTH-08
+    ages a token: writing directly to the stored row rather than waiting for real time."""
+    loan = db.query(Loan).filter_by(id=loan_id).one()
+    loan.due_at = TEST_DAY - timedelta(days=days_past_due)
+    db.commit()
+
+
+def list_items(client, user: User):
+    """Call GET /items as `user` (any authenticated user may)."""
+    token = login(client, user)
+    return client.get("/items", headers={"Authorization": f"Bearer {token}"})
+
+
+def remove_item(client, acting_user: User, item_id: int):
+    """Call DELETE /items/{item_id} as `acting_user` (typically a librarian)."""
+    token = login(client, acting_user)
+    return client.delete(f"/items/{item_id}", headers={"Authorization": f"Bearer {token}"})
+
+
+def my_status(client, user: User):
+    """Call GET /me/status as `user` (a reader)."""
+    token = login(client, user)
+    return client.get("/me/status", headers={"Authorization": f"Bearer {token}"})
 
 
 def add_item(client, acting_user: User, title: str, kind: str):
