@@ -1,10 +1,20 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from jsonschema import validate
 
+from app.clock import real_now
 from app.models import Token
+from app.routers.auth import DEFAULT_TOKEN_LIFETIME_MINUTES
 
-from .conftest import NONEXISTENT_ITEM_ID, assert_error_response, login, make_reader, schema_for
+from .conftest import (
+    FAR_EAST_ZONE,
+    NONEXISTENT_ITEM_ID,
+    assert_error_response,
+    login,
+    make_reader,
+    schema_for,
+    use_time_zone,
+)
 
 
 def logout_schema(status_code: int) -> dict:
@@ -89,7 +99,7 @@ def test_expired_token_is_rejected(client, db):
     token = login(client, reader)
 
     stored = db.query(Token).filter_by(token=token).one()
-    stored.expires_at = datetime.now() - timedelta(seconds=1)  # artificially aged, past expiry
+    stored.expires_at = real_now() - timedelta(seconds=1)  # artificially aged, past expiry
     db.commit()
 
     response = request_sessions_with_token(client, token=token)
@@ -105,7 +115,7 @@ def test_token_still_valid_shortly_before_expiry(client, db):  # AUTH-08 boundar
     # A wide margin on purpose: AUTH-08 doesn't require second-level precision
     # like CLK-07 does, and a razor-thin margin here would make this test flaky
     # under a slow or loaded test runner.
-    stored.expires_at = datetime.now() + timedelta(seconds=30)
+    stored.expires_at = real_now() + timedelta(seconds=30)
     db.commit()
 
     response = request_sessions_with_token(client, token=token)
@@ -113,3 +123,28 @@ def test_token_still_valid_shortly_before_expiry(client, db):  # AUTH-08 boundar
     # Auth must pass here; what happens next is governed by unrelated rules
     # (no grimoire with this id exists in this test, hence 404, not 401).
     assert response.status_code != 401
+
+
+# --- AUTH-08 with CLK-01 and CLK-05: the token's clock is the library's real time --
+
+
+def test_token_lifetime_is_counted_in_the_library_time_zone(client, db, monkeypatch):  # AUTH-08, CLK-01, CLK-05
+    use_time_zone(monkeypatch, FAR_EAST_ZONE)  # 14 hours away from any ordinary machine clock
+    token = login(client, make_reader(db))
+
+    stored = db.query(Token).filter_by(token=token).one()
+
+    remaining = stored.expires_at - real_now()
+    assert abs(remaining - timedelta(minutes=DEFAULT_TOKEN_LIFETIME_MINUTES)) <= timedelta(seconds=5)
+
+
+def test_token_that_expired_a_second_ago_in_library_time_is_rejected(client, db, monkeypatch):  # AUTH-08, CLK-05
+    use_time_zone(monkeypatch, FAR_EAST_ZONE)
+    token = login(client, make_reader(db))
+    stored = db.query(Token).filter_by(token=token).one()
+    stored.expires_at = real_now() - timedelta(seconds=1)
+    db.commit()
+
+    response = request_sessions_with_token(client, token=token)
+
+    assert_unauthenticated_for_sessions(response)

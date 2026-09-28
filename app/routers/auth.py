@@ -1,11 +1,12 @@
 import os
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session as DbSession
 
+from ..clock import real_now
 from ..db import get_db
 from ..deps import get_current_token
 from ..models import Token, User
@@ -39,7 +40,7 @@ def login(body: LoginRequest, db: DbSession = Depends(get_db)):
     issued = Token(
         token=secrets.token_urlsafe(32),
         user_id=user.id,
-        expires_at=datetime.now() + timedelta(minutes=token_lifetime_minutes()),  # AUTH-08: real time
+        expires_at=real_now() + timedelta(minutes=token_lifetime_minutes()),  # AUTH-08: real time
     )
     db.add(issued)
     db.commit()

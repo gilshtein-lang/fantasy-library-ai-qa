@@ -58,6 +58,11 @@ NONEXISTENT_USER_ID = 999998
 WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
 OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
 
+# Fixed-offset zones with no daylight saving, 26 hours apart (UTC+14 and UTC-12): tests that
+# switch the library's time zone use these, so the expected difference never depends on the date.
+FAR_EAST_ZONE = "Etc/GMT-14"
+FAR_WEST_ZONE = "Etc/GMT+12"
+
 _unique = itertools.count(1)
 
 
@@ -181,6 +186,11 @@ def my_status(client, user: User):
     """Call GET /me/status as `user` (a reader)."""
     token = login(client, user)
     return client.get("/me/status", headers={"Authorization": f"Bearer {token}"})
+
+
+def use_time_zone(monkeypatch, zone: str) -> None:
+    """Run the application in the library time zone `zone` (CLK-05) for the rest of the test."""
+    monkeypatch.setenv("LIBRARY_TIME_ZONE", zone)
 
 
 def set_clock(db, user: User, moment: datetime) -> None:

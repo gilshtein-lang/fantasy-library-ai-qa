@@ -1,8 +1,7 @@
-from datetime import datetime
-
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session as DbSession
 
+from .clock import real_now
 from .db import get_db
 from .models import Token, User
 
@@ -21,7 +20,7 @@ def get_current_token(
 ) -> Token:
     """AUTH-04, AUTH-08: an unknown or expired token is unauthenticated. Real time, not any reader's clock."""
     token = db.query(Token).filter_by(token=token_value).one_or_none()
-    if token is None or token.expires_at <= datetime.now():
+    if token is None or token.expires_at <= real_now():
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     return token
 

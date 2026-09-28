@@ -8,3 +8,4 @@ pyyaml
 jsonschema
 openapi-spec-validator
 pytest-xdist
+tzdata
