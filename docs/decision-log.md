@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.5, approved.
+**Status:** v0.6. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28; the status of each is stated in its entry and in the summary table.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -10,6 +10,7 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 - **Lead decided** is the final choice. Where it differs from the AI's recommendation, the row is marked **Different**.
 - **Reasoning** is either the lead's own words (translated from Russian) or, where the lead accepted the AI's recommendation without comment, the AI's reasoning that the lead accepted.
 - **Affects** lists the requirement IDs in `docs/spec.md`.
+- **Made in code** (DEC-47 to DEC-57) marks a decision that the AI took while writing code, without asking the lead first. These break the rule above that the lead makes each decision, so they are recorded here as they stand in the code and are **not yet reviewed by the lead**. Where the reasoning is given, it comes from comments in the code or from the project note, not from the lead. Options are listed only where the project note or the code names the alternative.
 
 ---
 
@@ -61,6 +62,23 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-42 | Project structure | Thin endpoints, rules as plain functions | Same | Same |
 | DEC-43 | Storage of copies | A number of copies in the catalog, no table of copies | Same | Same |
 | DEC-44 | Access to the database | SQLAlchemy, synchronous | Same | Same |
+| DEC-45 | (number not recovered) | n/a | n/a | n/a |
+| DEC-46 | Logout and token lifetime | Not recovered | Added to the spec (v1.4) | n/a |
+| DEC-47 | Documentation freeze | Not recorded | Freeze on `docs/*.md`; `openapi.yaml` exempt | n/a |
+| DEC-48 | HTTP status codes | Made in code | Not yet reviewed | n/a |
+| DEC-49 | Endpoints and response format | Made in code | Not yet reviewed | n/a |
+| DEC-50 | AUTH-06 by construction | Made in code | Not yet reviewed | n/a |
+| DEC-51 | Order of checks | Made in code | Not yet reviewed | n/a |
+| DEC-52 | Row lock for races | Made in code | Not yet reviewed | n/a |
+| DEC-53 | Level change endpoint | Made in code | Not yet reviewed | n/a |
+| DEC-54 | Catalog endpoints | Made in code | Not yet reviewed | n/a |
+| DEC-55 | Time used for a librarian's actions | Made in code | Not yet reviewed | n/a |
+| DEC-56 | History of removed items | Made in code | Not yet reviewed | n/a |
+| DEC-57 | OpenAPI version and null convention | Made in code | Not yet reviewed | n/a |
+| DEC-58 | Reader clocks set in the database, no test-mode endpoint | Not recorded | Accepted | n/a |
+| DEC-59 | Test data created directly in the database | API-created items (test strategy) | Direct database inserts | Different |
+| DEC-60 | Technique for concurrency tests | Not recorded | Settled in session | n/a |
+| DEC-61 | Automatic guard against duplicated test helpers | AI wrote and verified it | Declined | Different |
 
 ---
 
@@ -399,6 +417,132 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Costs accepted:** an ORM layer to know; requests are served by threads, not by an event loop, which is enough at this size.
 - **Affects:** `docs/design.md` section 2.
 
+### DEC-45. Number not recovered
+- **Status:** the spec (v1.4) refers to DEC-46, but the v0.5 file supplied for this update ended at DEC-44. DEC-45 was not in that file and is not mentioned in the spec, the test strategy, the reference list or the project note.
+- **Action:** if DEC-45 exists in another copy of the log, it is to be inserted here. Otherwise the number stays unused so that the reference to DEC-46 in the spec remains correct.
+
+### DEC-46. Logout and token lifetime
+- **Status:** written from the spec (v1.4, approved by the lead). The options, the AI's recommendation and the lead's reasoning were not in the supplied files and are not recovered.
+- **Outcome:** the first versions of the spec did not cover logout or the lifetime of a token. AUTH-07 (any user can log out; the token is then rejected as unauthenticated) and AUTH-08 (a token is valid for a limited time, measured in real time, never by a reader's clock) were added. CLK-01 was amended. The spec fixes the default lifetime at 60 minutes and says it is configurable.
+- **In code:** the lifetime is read from `TOKEN_LIFETIME_MINUTES` (default 60) each time a token is issued; expiry is compared with the real time of the machine (`datetime.now()`).
+- **Affects:** AUTH-07, AUTH-08, CLK-01, sections 3 and 4 of the spec.
+
+### DEC-47. Documentation freeze
+- **Decision:** the documents in `docs/*.md` are not changed without an explicit unfreezing by the lead. `openapi.yaml` is not a frozen document: it is an executable contract, edited together with code and tests.
+- **Source:** the working agreement in the project note. Who proposed it, the options and the lead's reasoning are not recorded.
+- **On 2026-09-28** the lead lifted the freeze for this file only, to bring the log up to date, and said it is restored afterwards. `docs/spec.md`, `docs/design.md`, `docs/test-strategy.md` and `docs/critical-cases.md` were not touched.
+- **Consequence:** the decisions in DEC-48 to DEC-57 exist only in code and in this log; `docs/design.md` (draft v0.1) does not describe them yet.
+
+### DEC-48. HTTP status codes
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decision:**
+  - **401**: missing, malformed, unknown, expired or logged-out token; wrong login or password (one message for both, so the response does not say which was wrong).
+  - **403**: never allowed for this actor: wrong role, a level without grimoire access, the overdue block (loans and sessions).
+  - **409**: not allowed right now: outside hall hours (both for borrowing and for starting a session), the reader already holds this book, the loan limit is reached, no free copy, the grimoire is busy, the reader is already in a session, a downgrade over the limit, removing an item that is in use.
+  - **404**: the thing does not exist, including a loan that belongs to someone else or is already returned, and a grimoire asked for as a book or the other way round.
+  - **422**: a request that is malformed (wrong type, a missing or an unknown field).
+- **Reasoning (from the code and the project note):** 403 means the answer will not change with time; 409 means it may. A 404 never reveals whether an id belongs to someone else (AUTH-06).
+- **Affects:** AUTH-03 to AUTH-06, LOAN-03, LOAN-07, LOAN-11 to LOAN-13, OVD-04, OVD-05, GRM-01 to GRM-07, LVL-06, CAT-04. Closes the open point "Response and error format" of `docs/design.md` (section 4).
+
+### DEC-49. Endpoints and response format
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Endpoints (10 operations):**
+  - `POST /auth/login`, `POST /auth/logout`
+  - `POST /me/loans`, `POST /me/loans/{loan_id}/return`
+  - `POST /me/sessions`
+  - `GET /me/status`
+  - `PATCH /readers/{reader_id}/level`
+  - `POST /items`, `GET /items`, `DELETE /items/{item_id}`
+- **Format:** an error is `{"detail": "<message>"}` with a text that states the reason. Creation returns 201, actions and reads 200, logout 204. The due date of a loan is returned as `due_at`, a date without time (A-03). A reader's own actions live under `/me/...`; the level change is the only route that names another user.
+- **Reasoning:** a reader acts only on their own account (DEC-23), so the path never carries a reader id except where a librarian acts on a reader.
+- **Affects:** every requirement with an endpoint; closes `docs/design.md` sections 3 and 4. The contract is in `openapi.yaml`.
+
+### DEC-50. AUTH-06 by construction
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decision:** the acting reader always comes from the token. No request body has a field naming another reader, and all request bodies reject unknown fields (`extra="forbid"`, answered with 422). Returning a loan that belongs to someone else gives the same 404 as a loan that does not exist.
+- **Consequence:** the requirement is met by the shape of the API, not by a check that could be forgotten. Tests check that the extra field is rejected and that nothing changes.
+- **Affects:** AUTH-06, LOAN-07.
+
+### DEC-51. Order of checks
+- **Status:** made in code by the AI, not yet reviewed by the lead. The spec does not fix these orders.
+- **Starting a session (`POST /me/sessions`):** role, then the item exists and is a grimoire, then level (GRM-01), then the overdue block (GRM-07, OVD-05), then hall hours, then the reader is already in a session (GRM-06), then the row lock, then the grimoire is busy (GRM-05).
+- **Borrowing (`POST /me/loans`):** role, then the item exists and is a book, then the overdue block (OVD-04), then hall hours (LOAN-11), then the reader already holds this book (LOAN-12), then the loan limit (LOAN-02), then the row lock, then availability (LOAN-13).
+- **Level change and removal:** the role is checked before the lookup of the reader or the item, so a reader gets 403 even for an id that does not exist (CC-43).
+- **Chosen orders that matter:** GRM-01 before OVD-05 (an Apprentice who is also overdue is told about the level); GRM-06 before GRM-05 (a reader who is already in a session is told that, not that the grimoire is busy).
+- **Consequence:** each of these orders has its own test ("X is rejected even when Y is also true"), so a change of order is caught.
+- **Affects:** GRM-01, GRM-05 to GRM-07, OVD-04, OVD-05, LOAN-02, LOAN-11 to LOAN-13, LVL-03, CAT-03, CAT-04.
+
+### DEC-52. Row lock for races
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Options:** `SELECT ... FOR UPDATE` (the mechanism `docs/design.md` section 2 names); a dummy `UPDATE` of the item row.
+- **Decision:** a dummy `UPDATE items SET title = title WHERE id = ...`, run right before the check that can race (grimoire busy, free copy). SQLite ignores `SELECT ... FOR UPDATE`; the `UPDATE` takes a real write lock there and has the same effect on PostgreSQL. The lock is on one item's row, so different items still run in parallel (CC-14). When the check fails, the endpoint rolls back at once to release the lock.
+- **Limit:** the mechanism was tested only on SQLite. It has never been run against a real PostgreSQL, although DEC-20 chose PostgreSQL.
+- **Affects:** GRM-04, GRM-10, LOAN-13, CC-14, CC-19. Fills `docs/design.md` section 7.
+
+### DEC-53. Level change endpoint
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decisions:**
+  - the route is `PATCH /readers/{reader_id}/level`, the first route that acts on another user;
+  - the target must be a reader: a librarian's id gets the same 404 as an unknown id;
+  - a rejected downgrade (LVL-06) is 409, and the message states the new limit and the number of books on loan;
+  - "changing" to the same level is allowed. Reasoning from the project note: a reader can never hold more books than their own level's limit, so the case cannot break LVL-05;
+  - grimoire sessions are not counted as books on loan (A-02).
+- **Affects:** LVL-03 to LVL-07, GRM-08.
+
+### DEC-54. Catalog endpoints
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decisions:**
+  - `POST /items` takes only `title` (not empty) and `kind`. `copies` is set from the kind (book 2, grimoire 1) and cannot be sent in the request (CAT-05); an unknown field is 422.
+  - `DELETE /items/{id}` returns **200 with a body** (`item_id`, `title`, `kind`), not 204, like every other action endpoint. The check for an open loan and for an active session runs for every item, with no branch on the kind.
+  - `GET /items` returns the total number of copies only, with no count of available copies. Not required by the spec, and for a grimoire the count would depend on the viewer's clock.
+- **Affects:** CAT-01 to CAT-05.
+
+### DEC-55. Time used for a librarian's actions
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decision:** the librarian's Now is `now_for(librarian)`: the real time, unless a `clock_time` is set for that user. This closes the open point in `docs/design.md` section 5 and in DEC-42 (CAT-04 needs a time, and a librarian has no clock).
+- **Consequence:** a reader whose clock is set into the past looks "already finished" to a librarian on the real clock. Tests that check the boundaries of CAT-04 therefore set the librarian's `clock_time` explicitly.
+- **Affects:** CAT-04, CLK-01, CLK-06.
+
+### DEC-56. History of removed items
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decision:** the tables have no foreign keys and no cascade. Removing an item leaves its old loans (returned) and finished sessions in place. Removal is only possible when nothing is open (CAT-04), so no open record can point at a removed item.
+- **Consequence:** the history is kept, and the database does not check that an item exists. Nothing in the spec asks for either.
+- **Affects:** CAT-04, `docs/design.md` section 2.
+
+### DEC-57. OpenAPI version and null convention
+- **Status:** made in code by the AI, not yet reviewed by the lead.
+- **Decision:** `openapi.yaml` is OpenAPI 3.0.3. An object that may be null (the active session in the status response) is written `nullable: true` together with `enum: [null]`, with no `type: "null"`. This is accepted by both `openapi-spec-validator` and the plain `jsonschema` library that the tests use.
+- **Affects:** the contract in `openapi.yaml`.
+
+### DEC-58. Reader clocks set in the database, no test-mode endpoint
+- **Context:** DEC-21 and DEC-30 planned a test-mode endpoint that sets the clock of one reader (CLK-02 to CLK-04). The code has no such endpoint and no test-mode switch.
+- **Lead decided:** accepted. Tests write `clock_time` for a reader (or a librarian) straight into the database, and this is treated as sufficient. The project note records it as accepted, without the lead's own words.
+- **Consequences:** CLK-02, CLK-03 and CLK-04 have no tests, and neither have CC-49 and CC-50, because they are not testable in this architecture. CLK-01, CLK-06 and CLK-07 are exercised indirectly by the rule tests. The separate Docker Compose profile for the CLK-04 check (DEC-33) does not exist either.
+- **Amends:** DEC-21 and DEC-30 in part (the per-reader clock stays; the endpoint to set it is not built).
+- **Affects:** CLK-02 to CLK-04, CC-49, CC-50.
+
+### DEC-59. Test data created directly in the database
+- **Options:** (a) create books and grimoires through `POST /items`, as the test strategy suggests; (b) insert readers, librarians, books and grimoires directly into the database.
+- **AI recommended:** (a), following `docs/test-strategy.md`.
+- **Lead decided:** (b), on 2026-09-28. The shared factories `make_reader`, `make_librarian`, `make_book` and `make_grimoire` in `tests/conftest.py` insert directly. Items are created through the API only in the tests where the catalog endpoint is the subject (`tests/test_catalog.py`).
+- **Reasoning:** a broken API must not break unrelated tests.
+- **Amends:** DEC-31 in part. The reader pool from a script and "books through the librarian API" are replaced by these factories.
+- **Costs accepted:** the tests do not check that a book made by the API behaves like one made by the factory, except in `tests/test_catalog.py`.
+
+### DEC-60. Technique for concurrency tests
+- **Status:** settled in the 2026-09-28 session and recorded in the project note. The note does not say who proposed which option.
+- **Decision:** real threads with real HTTP requests, plus a short one-sided `time.sleep` patched into the pure rule function that runs right after the racy read and right before the insert.
+- **Ruled out, after measurement:** a two-way `threading.Barrier` after the lock point (it deadlocks against the database lock), reliance on operating-system scheduling luck, and `sys.setswitchinterval` (both flaky).
+- **Affects:** GRM-10, LOAN-13, CC-14, CC-19.
+
+### DEC-61. Automatic guard against duplicated test helpers
+- **Context:** a QA Lead review found the same schema-lookup helper written seven times in different test files. The AI closed the finding by moving the helpers into `tests/conftest.py`.
+- **Options:** (a) rely on a written rule (before writing a helper, open `conftest.py` and search the tests for a similar one); (b) add a test, `tests/test_meta_conventions.py`, that scans the sources and fails if the contract is parsed or the helpers are redefined outside `conftest.py`.
+- **AI recommended:** (b). The AI wrote it and showed it red and then green (98 of 98 tests, five runs).
+- **Lead decided:** (a). The lead declined the test and had its addition reverted.
+- **Reasoning:** not recorded beyond the choice. The class of duplication is watched by hand: the written rule and a periodic QA Lead review.
+- **Note:** the same test is not to be proposed again without a new reason.
+
 ---
 
 ## 3. Where the lead changed course
@@ -421,6 +565,8 @@ These are the moments where the lead's decision differed from the AI's recommend
 - **DEC-40:** noticed that the AI's proposal was one more rounding rule for one boundary, and asked for a general agreement on the resolution of time for the whole application.
 - **DEC-41:** asked about logs, which the AI had left out of the design outline.
 - **DEC-42:** asked whether the individual clocks were taken into account, which made the AI show how they work in the chosen structure and led to the gap about the librarian's time.
+- **DEC-59:** chose direct database inserts for test data, against the API-created items that the test strategy suggests, so that a broken API cannot break unrelated tests.
+- **DEC-61:** declined a mechanical guard against duplicated test helpers that the AI had already written and verified.
 
 ---
 
@@ -446,7 +592,16 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 
 - Whether defects are deliberately seeded in the app, and how they are documented (postponed until tests exist, DEC-35).
 - CI pipeline and quality gates.
-- Tooling for API and UI tests, and the size of the reader pool.
-- The rest of the design document (`docs/design.md`): endpoints, response and error format, time and clocks (including the clock endpoint format and the time used for a librarian's actions, CAT-04), the fields of the log, concurrency, the minimal UI, Docker Compose, traceability.
+- Tooling for UI tests.
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
+- Sections of `docs/design.md` still open: how moments of time are stored and the fixed time zone (CLK-05: the code stores times without a zone and takes them from the machine's clock, and no zone is configured), the fields of the request log (DEC-41: `main.py` has no logging layer yet), the minimal UI (DEC-18: not in the supplied files), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 has never met PostgreSQL), the traceability table.
+- Already decided in code but not yet written into `docs/design.md`, which is frozen: endpoints (DEC-49), response and error format (DEC-48, DEC-49), the librarian's time (DEC-55), concurrency (DEC-52). They are to be moved into the design document once the freeze is lifted for it.
+- Review by the lead of DEC-48 to DEC-57.
+- The source of DEC-45 (see its entry).
+
+---
+
+## 6. Change history
+
+- **v0.6 (2026-09-28):** DEC-45 to DEC-61 added; DEC-46 written from spec v1.4; the section "Not decided yet" brought in line with the code; this history added. The lead lifted the documentation freeze for this file only, for this update. No other document was changed.
