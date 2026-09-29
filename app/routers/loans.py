@@ -2,12 +2,12 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
 
 from ..clock import now_for
 from ..db import get_db
 from ..deps import get_current_user
+from ..locks import lock_item, lock_reader
 from ..models import Item, Loan, User
 from ..queries import reader_has_overdue_loan
 from ..rules.loan import (
@@ -60,6 +60,10 @@ def borrow_book(
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)  # LOAN-11
 
+    # LOAN-02, LOAN-12: two requests of the same reader, even for different books, must not
+    # both pass the duplicate and limit checks below before either has inserted its loan.
+    lock_reader(db, reader.id)
+
     already_has_a_copy = (
         db.query(Loan)
         .filter(Loan.reader_id == reader.id, Loan.item_id == item.id, Loan.returned_at.is_(None))
@@ -68,6 +72,7 @@ def borrow_book(
     )
     reason = duplicate_rejection(already_has_a_copy)
     if reason is not None:
+        db.rollback()
         raise HTTPException(status_code=409, detail=reason)  # LOAN-12
 
     active_loans_for_reader = (
@@ -75,13 +80,12 @@ def borrow_book(
     )
     reason = limit_rejection(reader.level, active_loans_for_reader)
     if reason is not None:
+        db.rollback()
         raise HTTPException(status_code=409, detail=reason)  # LOAN-02
 
-    # LOAN-13: same technique as GRM-10 — a dummy UPDATE takes a write lock on this
-    # book's row (a different book's row is untouched, so unrelated borrows still
-    # proceed in parallel), making the availability-check-then-insert below atomic
-    # across concurrent requests for the same book.
-    db.execute(update(Item).where(Item.id == item.id).values(title=Item.title))
+    # LOAN-13: lock this book's row (a different book is untouched, so unrelated borrows still
+    # proceed in parallel), making the availability check and the insert below atomic.
+    lock_item(db, item.id)
 
     active_loans_for_item = db.query(Loan).filter(Loan.item_id == item.id, Loan.returned_at.is_(None)).count()
     available_copies = item.copies - active_loans_for_item

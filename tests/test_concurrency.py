@@ -1,4 +1,4 @@
-"""GRM-10 (CC-19) and the analogous LOAN-13 race.
+"""GRM-10 (CC-19), the analogous LOAN-13 race, and the same-reader races (C3).
 
 Kept in their own file, separate from the normal-flow test files: these need a
 different technique (forcing two threads to actually overlap) and a different
@@ -20,6 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from app.models import GrimoireSession, Loan
+from app.rules.loan import LEVEL_LIMITS
 from app.routers import loans as loans_module
 from app.routers import sessions as sessions_module
 
@@ -120,3 +121,57 @@ def test_two_readers_racing_the_last_copy_of_a_book_exactly_one_wins(client, db,
 
     stored = db.query(Loan).filter_by(item_id=book.id, returned_at=None).count()
     assert stored == 2  # the one pre-existing loan, plus exactly one winner of the race
+
+
+# --- One reader against themselves (C3) --------------------------------------
+# The locks above are per item, so two requests of the SAME reader for DIFFERENT
+# items used to pass every per-reader check side by side. Each test below sends
+# two such requests at once, pausing after the per-reader read like the tests above.
+
+
+def _race(first, second):
+    """Run two `(function, *args)` requests at the same moment and return both responses."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(*first), pool.submit(*second)]
+        return [future.result(timeout=10) for future in futures]
+
+
+def test_one_reader_racing_two_requests_for_the_same_book_gets_one_loan(client, db, monkeypatch):  # LOAN-12
+    mage = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    book = make_book(db)
+    # limit_rejection runs right after the "does this reader already hold it" read.
+    monkeypatch.setattr(loans_module, "limit_rejection", _delayed(loans_module.limit_rejection))
+
+    responses = _race((borrow, client, mage, book.id), (borrow, client, mage, book.id))
+
+    assert sorted(r.status_code for r in responses) == [201, 409], [r.json() for r in responses]
+    assert db.query(Loan).filter_by(reader_id=mage.id, item_id=book.id, returned_at=None).count() == 1
+
+
+def test_one_reader_racing_two_books_one_below_the_limit_gets_only_one(client, db, monkeypatch):  # LOAN-02
+    limit = LEVEL_LIMITS["apprentice"]
+    apprentice = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+    for _ in range(limit - 1):
+        assert borrow(client, apprentice, make_book(db).id).status_code == 201
+    first_book, second_book = make_book(db), make_book(db)
+    # limit_rejection runs right after the "how many books does this reader hold" read.
+    monkeypatch.setattr(loans_module, "limit_rejection", _delayed(loans_module.limit_rejection))
+
+    responses = _race((borrow, client, apprentice, first_book.id), (borrow, client, apprentice, second_book.id))
+
+    assert sorted(r.status_code for r in responses) == [201, 409], [r.json() for r in responses]
+    assert db.query(Loan).filter_by(reader_id=apprentice.id, returned_at=None).count() == limit
+
+
+def test_one_reader_racing_two_grimoires_gets_only_one_session(client, db, monkeypatch):  # GRM-06
+    mage = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    first_grimoire, second_grimoire = make_grimoire(db), make_grimoire(db)
+    # reader_busy_rejection runs right after the "is this reader already in a session" read.
+    monkeypatch.setattr(
+        sessions_module, "reader_busy_rejection", _delayed(sessions_module.reader_busy_rejection)
+    )
+
+    responses = _race((start_session, client, mage, first_grimoire.id), (start_session, client, mage, second_grimoire.id))
+
+    assert sorted(r.status_code for r in responses) == [201, 409], [r.json() for r in responses]
+    assert db.query(GrimoireSession).filter_by(reader_id=mage.id).count() == 1

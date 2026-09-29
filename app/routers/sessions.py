@@ -2,12 +2,12 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
 
 from ..clock import now_for
 from ..db import get_db
 from ..deps import get_current_user
+from ..locks import lock_item, lock_reader
 from ..models import GrimoireSession, Item, User
 from ..queries import reader_active_session, reader_has_overdue_loan
 from ..rules.grimoire import (
@@ -63,17 +63,20 @@ def start_session(
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)
 
+    # GRM-06: two requests of the same reader, even for different grimoires, must not both
+    # pass the check below before either has inserted its session.
+    lock_reader(db, reader.id)
+
     readers_active = reader_active_session(db, reader.id, started_at)
     reason = reader_busy_rejection(started_at, readers_active.ends_at if readers_active else None)
     if reason is not None:
+        db.rollback()
         raise HTTPException(status_code=409, detail=reason)
 
-    # GRM-10: a dummy UPDATE takes a write lock on this row that a plain SELECT can't
-    # get on SQLite, and is equivalent in effect to SELECT ... FOR UPDATE on Postgres.
-    # This makes the busy-check-then-insert below atomic across concurrent requests
-    # for the *same* grimoire (a different grimoire's row is untouched, so GRM-04's
-    # per-grimoire limit still allows those in parallel, per CC-14).
-    db.execute(update(Item).where(Item.id == item.id).values(title=Item.title))
+    # GRM-10: lock this grimoire's row (a different grimoire is untouched, so GRM-04's
+    # per-grimoire limit still allows those in parallel, CC-14), making the busy check
+    # and the insert below atomic.
+    lock_item(db, item.id)
 
     active = (
         db.query(GrimoireSession)
