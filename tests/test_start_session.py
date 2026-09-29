@@ -126,6 +126,17 @@ def test_session_start_window_boundaries(client, db, moment, rejection_fragment)
         assert_rejected(response, 409, rejection_fragment, db)
 
 
+def test_fractions_of_a_second_never_matter_at_the_latest_start_boundary(client, db):  # CLK-07
+    on_the_boundary = datetime.combine(TEST_DAY, LATEST_START).replace(microsecond=900_000)
+    a_second_later = datetime.combine(TEST_DAY, LATEST_START) + timedelta(seconds=1, microseconds=100_000)
+
+    accepted = start_session(client, make_reader(db, "mage", on_the_boundary), make_grimoire(db).id)
+    assert_accepted(accepted, db, started_at=datetime.combine(TEST_DAY, LATEST_START))
+
+    rejected = start_session(client, make_reader(db, "mage", a_second_later), make_grimoire(db).id)
+    assert_rejected(rejected, 409, "interrupted", db, existing_sessions=1)
+
+
 def test_start_at_closing_time_is_rejected(client, db):  # CC-10
     closing = datetime.combine(TEST_DAY, LATEST_START) + SESSION_LENGTH
     mage = make_reader(db, "mage", closing)

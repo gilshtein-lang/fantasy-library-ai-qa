@@ -148,3 +148,41 @@ def test_token_that_expired_a_second_ago_in_library_time_is_rejected(client, db,
     response = request_sessions_with_token(client, token=token)
 
     assert_unauthenticated_for_sessions(response)
+
+
+# --- AUTH-08: token lifetime (M5) --------------------------------------------
+
+
+def test_token_lifetime_defaults_to_sixty_minutes(client, db):
+    token = login(client, make_reader(db))
+
+    stored = db.query(Token).filter_by(token=token).one()
+
+    assert DEFAULT_TOKEN_LIFETIME_MINUTES == 60
+    remaining = stored.expires_at - real_now()
+    assert abs(remaining - timedelta(minutes=DEFAULT_TOKEN_LIFETIME_MINUTES)) <= timedelta(seconds=5)
+
+
+def test_token_lifetime_follows_the_configured_setting(client, db, monkeypatch):
+    monkeypatch.setenv("TOKEN_LIFETIME_MINUTES", "5")
+    token = login(client, make_reader(db))
+
+    stored = db.query(Token).filter_by(token=token).one()
+
+    remaining = stored.expires_at - real_now()
+    assert abs(remaining - timedelta(minutes=5)) <= timedelta(seconds=5)
+
+
+def test_token_lifetime_ignores_the_reader_s_own_clock(client, db):
+    reader_far_in_the_past = make_reader(db, clock_time=real_now() - timedelta(days=365))
+
+    token = login(client, reader_far_in_the_past)
+
+    stored = db.query(Token).filter_by(token=token).one()
+    remaining = stored.expires_at - real_now()  # measured against real time, not the reader's clock
+    assert abs(remaining - timedelta(minutes=DEFAULT_TOKEN_LIFETIME_MINUTES)) <= timedelta(seconds=5)
+
+
+# --- CLK-07: fractions of a second are never significant (M1) ---------------
+
+
