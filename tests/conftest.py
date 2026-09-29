@@ -162,6 +162,23 @@ def change_level(client, acting_user: User, reader_id: int, new_level: str):
     )
 
 
+def make_overdue_reader(client, db, level: str = "apprentice", *, clock_time=None):
+    """A reader with one overdue loan (OVD-04), so the block check rejects them.
+
+    Borrows within hall hours and backdates that loan, rather than writing `due_at`
+    by hand, so the loan looks exactly like one a real borrow would have produced.
+    `clock_time` (default: unchanged, still within hall hours) is set afterwards,
+    so a caller can move the reader outside hall hours without the borrow itself failing.
+    """
+    reader = make_reader(db, level, WITHIN_HALL_HOURS)
+    loan = borrow(client, reader, make_book(db).id).json()
+    age_loan_past_due(db, loan["loan_id"], days_past_due=1)
+    if clock_time is not None:
+        reader.clock_time = clock_time
+        db.commit()
+    return reader
+
+
 def age_loan_past_due(db, loan_id: int, *, days_past_due: int) -> None:
     """Backdate a loan so it is `days_past_due` days overdue, the same way AUTH-08
     ages a token: writing directly to the stored row rather than waiting for real time."""

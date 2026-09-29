@@ -10,8 +10,11 @@ from app.rules.loan import HALL_CLOSING, HALL_OPENING, LEVEL_LIMITS, LOAN_TERM_D
 
 from .conftest import (
     CONTRACT,
+    NONEXISTENT_ITEM_ID,
+    OUTSIDE_HALL_HOURS,
     TEST_DAY,
     WITHIN_HALL_HOURS,
+    age_loan_past_due,
     assert_error_response,
     borrow,
     make_book,
@@ -19,6 +22,7 @@ from .conftest import (
     make_librarian,
     make_reader,
     return_loan,
+    make_overdue_reader,
     schema_for,
     start_session,
 )
@@ -133,6 +137,86 @@ def test_borrow_nonexistent_item_is_rejected(client, db):
 
     assert response.status_code == 404
     validate(response.json(), borrow_schema(404))
+
+
+# --- DEC-51: order of checks --------------------------------------------------
+
+
+def test_overdue_reader_rejected_even_for_a_nonexistent_item(client, db):
+    overdue = make_overdue_reader(client, db)
+
+    response = borrow(client, overdue, NONEXISTENT_ITEM_ID)
+
+    assert response.status_code == 404  # the item is checked before the block
+
+
+def test_overdue_reader_rejected_even_outside_hall_hours(client, db):
+    overdue = make_overdue_reader(client, db, clock_time=OUTSIDE_HALL_HOURS)
+
+    response = borrow(client, overdue, make_book(db).id)
+
+    assert_rejected(response, 403, db, "overdue", existing_loans=1)  # not 409 (closed)
+
+
+def test_overdue_reader_rejected_even_when_also_a_duplicate(client, db):
+    # Both loans are made before either is aged: once the reader is overdue, the block
+    # check would reject any further setup borrow too, same as the one under test.
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    duplicated_book = make_book(db)
+    borrow(client, reader, duplicated_book.id)
+    overdue_loan = borrow(client, reader, make_book(db).id).json()
+    age_loan_past_due(db, overdue_loan["loan_id"], days_past_due=1)
+
+    response = borrow(client, reader, duplicated_book.id)
+
+    assert_rejected(response, 403, db, "overdue", existing_loans=2)  # not 409 (duplicate)
+
+
+def test_overdue_reader_rejected_even_when_also_at_the_limit(client, db):
+    reader = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+    at_the_limit = [borrow(client, reader, make_book(db).id).json() for _ in range(LEVEL_LIMITS["apprentice"])]
+    age_loan_past_due(db, at_the_limit[-1]["loan_id"], days_past_due=1)
+
+    response = borrow(client, reader, make_book(db).id)
+
+    assert_rejected(response, 403, db, "overdue", existing_loans=LEVEL_LIMITS["apprentice"])  # not 409 (limit)
+
+
+def test_hours_rejected_even_when_also_a_duplicate(client, db):
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    book = make_book(db)
+    borrow(client, reader, book.id)
+    reader.clock_time = OUTSIDE_HALL_HOURS
+    db.commit()
+
+    response = borrow(client, reader, book.id)
+
+    assert_rejected(response, 409, db, "closed", existing_loans=1)  # not 409 (duplicate)
+
+
+def test_hours_rejected_even_when_also_at_the_limit(client, db):
+    reader = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+    for _ in range(LEVEL_LIMITS["apprentice"]):
+        borrow(client, reader, make_book(db).id)
+    reader.clock_time = OUTSIDE_HALL_HOURS
+    db.commit()
+
+    response = borrow(client, reader, make_book(db).id)
+
+    assert_rejected(response, 409, db, "closed", existing_loans=LEVEL_LIMITS["apprentice"])  # not 409 (limit)
+
+
+def test_hours_rejected_even_when_no_copy_is_available(client, db):
+    apprentice_a = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+    apprentice_b = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+    book = make_book(db)  # 2 copies
+    borrow(client, apprentice_a, book.id)
+    borrow(client, apprentice_b, book.id)
+    reader = make_reader(db, "apprentice", OUTSIDE_HALL_HOURS)
+
+    response = borrow(client, reader, book.id)
+
+    assert_rejected(response, 409, db, "closed", existing_loans=2)  # not 409 (no copy)
 
 
 # --- LOAN-11: hall hours ------------------------------------------------------

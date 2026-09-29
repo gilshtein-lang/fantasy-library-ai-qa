@@ -7,7 +7,19 @@ from openapi_spec_validator import validate as validate_openapi
 from app.models import GrimoireSession
 from app.rules.grimoire import LATEST_START, OPENING, SESSION_LENGTH
 
-from .conftest import CONTRACT, TEST_DAY, assert_error_response, make_grimoire, make_reader, schema_for, start_session
+from .conftest import (
+    CONTRACT,
+    NONEXISTENT_ITEM_ID,
+    TEST_DAY,
+    age_loan_past_due,
+    assert_error_response,
+    borrow,
+    make_book,
+    make_grimoire,
+    make_reader,
+    schema_for,
+    start_session,
+)
 
 
 def schema_of(status_code: int) -> dict:
@@ -92,6 +104,35 @@ def test_apprentice_rejected_even_when_grimoire_is_busy(client, db):
     response = start_session(client, apprentice, grimoire.id)
 
     assert response.status_code == 403  # not 409 (busy), even though the grimoire is busy
+
+
+def test_apprentice_rejected_even_outside_hall_hours(client, db):  # DEC-51: level before hours
+    outside_hours = at(OPENING.hour - 1)  # would be 409 (closed) for anyone allowed to try
+    apprentice = make_reader(db, "apprentice", outside_hours)
+
+    response = start_session(client, apprentice, make_grimoire(db).id)
+
+    assert response.status_code == 403  # not 409 (closed)
+
+
+def test_apprentice_rejected_even_for_a_nonexistent_item(client, db):  # DEC-51: item lookup before level
+    apprentice = make_reader(db, "apprentice", at(OPENING.hour + 2))
+
+    response = start_session(client, apprentice, NONEXISTENT_ITEM_ID)
+
+    assert response.status_code == 404  # not 403 (level): the item is checked first
+
+
+def test_apprentice_rejected_even_when_also_overdue(client, db):  # DEC-51: GRM-01 before GRM-07/OVD-05
+    now = at(OPENING.hour + 2)
+    overdue_apprentice = make_reader(db, "apprentice", now)
+    loan = borrow(client, overdue_apprentice, make_book(db).id).json()
+    age_loan_past_due(db, loan["loan_id"], days_past_due=1)
+
+    response = start_session(client, overdue_apprentice, make_grimoire(db).id)
+
+    assert response.status_code == 403
+    assert "Mage" in response.json()["detail"]  # told about the level, not the overdue block
 
 
 # --- GRM-03: the start window -----------------------------------------------
