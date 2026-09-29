@@ -69,10 +69,30 @@ def test_downgrade_rejected_when_books_exceed_the_new_limit(client, db, current_
     response = change_level(client, librarian, reader.id, new_level)
 
     body = assert_error_response(response, 409, LEVEL_PATH, "patch")
-    assert str(limit) in body["detail"]
-    assert str(limit + 1) in body["detail"]
+    expected_message = (
+        f"Cannot downgrade to {new_level}: the limit is {limit} books on loan, "
+        f"but this reader has {limit + 1}"
+    )
+    assert body["detail"] == expected_message
     db.refresh(reader)
     assert reader.level == current_level  # rejected downgrade leaves the level unchanged
+
+
+def test_returned_loans_are_not_counted_against_the_new_limit(client, db):  # LVL-05
+    librarian = make_librarian(db)
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    limit = LEVEL_LIMITS["apprentice"]
+    # One loan over the new limit, but returned before the downgrade: it must not count.
+    over_limit_loan = borrow(client, reader, make_book(db).id).json()
+    for _ in range(limit):
+        assert borrow(client, reader, make_book(db).id).status_code == 201
+    return_loan(client, reader, over_limit_loan["loan_id"])
+
+    response = change_level(client, librarian, reader.id, "apprentice")
+
+    assert response.status_code == 200
+    db.refresh(reader)
+    assert reader.level == "apprentice"
 
 
 # --- LVL-04: upgrading is always allowed --------------------------------------

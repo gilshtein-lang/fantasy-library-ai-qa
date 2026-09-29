@@ -4,6 +4,11 @@ import os
 
 _ITERATIONS = 200_000
 
+# A fixed, valid-format hash with no real password behind it. AUTH-02: verify_password
+# is run against this for an unknown login too, so login takes the same time whether
+# or not the login exists, and a timing measurement can't be used to enumerate logins.
+DUMMY_HASH = f"{'00' * 16}${'00' * 32}"
+
 
 def hash_password(password: str) -> str:
     salt = os.urandom(16)

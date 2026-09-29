@@ -74,9 +74,15 @@ def test_two_readers_racing_the_same_free_grimoire_exactly_one_wins(client, db, 
 
 
 def test_racing_different_grimoires_is_unaffected_by_the_lock(client, db, monkeypatch):
-    """The lock is per-grimoire (Item.id), not global: GRM-04's per-grimoire limit
-    (CC-14) must still allow two readers to race two *different* grimoires and
-    both win, even with the same synchronization forcing them to overlap."""
+    """Both requests still succeed with two different grimoires.
+
+    This is not proof that the lock is per-grimoire rather than global (M2): SQLite
+    takes a write lock on the whole database for any UPDATE, so the two requests here
+    would also both succeed under a global lock, only slower, and this test does not
+    measure timing. The code intends a per-row lock (GRM-04, CC-14; see app/locks.py),
+    but that can only be told apart from a global one on PostgreSQL, which this suite
+    does not run against (see docs/design.md section 2, DEC-20).
+    """
     mage_a = make_reader(db, "mage", WITHIN_HALL_HOURS)
     mage_b = make_reader(db, "mage", WITHIN_HALL_HOURS)
     grimoire_1 = make_grimoire(db)

@@ -10,7 +10,7 @@ from ..clock import real_now
 from ..db import get_db
 from ..deps import get_current_token
 from ..models import Token, User
-from ..security import verify_password
+from ..security import DUMMY_HASH, verify_password
 
 router = APIRouter()
 
@@ -34,7 +34,10 @@ class LoginResponse(BaseModel):
 @router.post("/auth/login", status_code=200, response_model=LoginResponse)
 def login(body: LoginRequest, db: DbSession = Depends(get_db)):
     user = db.query(User).filter_by(login=body.login).one_or_none()
-    if user is None or not verify_password(body.password, user.password_hash):
+    # verify_password always runs, even for an unknown login (against DUMMY_HASH), so the
+    # response time does not reveal whether the login exists (AUTH-03).
+    password_ok = verify_password(body.password, user.password_hash if user is not None else DUMMY_HASH)
+    if user is None or not password_ok:
         raise HTTPException(status_code=401, detail="Invalid login or password")  # AUTH-03
 
     issued = Token(

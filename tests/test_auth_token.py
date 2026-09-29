@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import pytest
 from jsonschema import validate
 
 from app.clock import real_now
@@ -150,7 +151,27 @@ def test_token_that_expired_a_second_ago_in_library_time_is_rejected(client, db,
     assert_unauthenticated_for_sessions(response)
 
 
-# --- AUTH-08: token lifetime (M5) --------------------------------------------
+# --- AUTH-04 on every protected endpoint (M7) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "concrete_path", "contract_path"),
+    [
+        ("post", "/me/loans", "/me/loans"),
+        ("post", "/me/loans/1/return", "/me/loans/{loan_id}/return"),
+        ("post", "/me/sessions", "/me/sessions"),
+        ("get", "/me/status", "/me/status"),
+        ("patch", "/readers/1/level", "/readers/{reader_id}/level"),
+        ("post", "/items", "/items"),
+        ("get", "/items", "/items"),
+        ("delete", "/items/1", "/items/{item_id}"),
+    ],
+)
+def test_every_protected_endpoint_rejects_a_missing_token(client, db, method, concrete_path, contract_path):
+    response = client.request(method, concrete_path, json={} if method in ("post", "patch") else None)
+
+    assert response.status_code == 401
+    validate(response.json(), schema_for(contract_path, method, 401))
 
 
 def test_token_lifetime_defaults_to_sixty_minutes(client, db):

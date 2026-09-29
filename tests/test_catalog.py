@@ -13,6 +13,8 @@ from .conftest import (
     assert_error_response,
     borrow,
     list_items,
+    make_book,
+    make_grimoire,
     make_librarian,
     make_reader,
     my_status,
@@ -92,41 +94,41 @@ def test_empty_catalog_is_an_empty_list(client, db):  # CAT-02
 
 def test_librarian_removes_an_item_nothing_is_holding(client, db):  # CAT-04
     librarian = make_librarian(db)
-    item = add_item(client, librarian, "Doomed Tome", "book").json()
+    item = make_book(db)
 
-    response = remove_item(client, librarian, item["item_id"])
+    response = remove_item(client, librarian, item.id)
 
     assert response.status_code == 200
     validate(response.json(), schema_for(ITEM_PATH, "delete", 200))
-    assert response.json() == {"item_id": item["item_id"], "title": item["title"], "kind": item["kind"]}
-    assert item_count(db, item["item_id"]) == 0
+    assert response.json() == {"item_id": item.id, "title": item.title, "kind": item.kind}
+    assert item_count(db, item.id) == 0
     assert list_items(client, librarian).json() == []  # and it is gone from the catalog view too
 
 
 def test_removal_rejected_while_any_copy_is_on_loan(client, db):  # CAT-04: books have 2 copies, one on loan is enough
     librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = add_item(client, librarian, "Borrowed Tome", "book").json()
-    assert borrow(client, reader, book["item_id"]).status_code == 201
+    book = make_book(db)
+    assert borrow(client, reader, book.id).status_code == 201
 
-    response = remove_item(client, librarian, book["item_id"])
+    response = remove_item(client, librarian, book.id)
 
     assert_error_response(response, 409, ITEM_PATH, "delete", expected_fragment="on loan")
-    assert item_count(db, book["item_id"]) == 1
+    assert item_count(db, book.id) == 1
 
 
 def test_item_can_be_removed_once_its_loan_is_returned(client, db):  # CAT-04
     librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = add_item(client, librarian, "Returned Tome", "book").json()
-    loan = borrow(client, reader, book["item_id"]).json()
-    assert remove_item(client, librarian, book["item_id"]).status_code == 409
+    book = make_book(db)
+    loan = borrow(client, reader, book.id).json()
+    assert remove_item(client, librarian, book.id).status_code == 409
 
     assert return_loan(client, reader, loan["loan_id"]).status_code == 200
-    response = remove_item(client, librarian, book["item_id"])
+    response = remove_item(client, librarian, book.id)
 
     assert response.status_code == 200
-    assert item_count(db, book["item_id"]) == 0
+    assert item_count(db, book.id) == 0
 
 
 @pytest.mark.parametrize(
@@ -141,29 +143,28 @@ def test_grimoire_removal_boundary_at_the_end_of_a_session(client, db, seconds_b
     time unless their clock_time is set. Pinning it here makes the boundary exact."""
     librarian = make_librarian(db)
     mage = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    grimoire = add_item(client, librarian, "Busy Grimoire", "grimoire").json()
-    session = start_session(client, mage, grimoire["item_id"]).json()
+    grimoire = make_grimoire(db)
+    session = start_session(client, mage, grimoire.id).json()
     librarian.clock_time = datetime.fromisoformat(session["ends_at"]) - timedelta(seconds=seconds_before_end)
     db.commit()
 
-    response = remove_item(client, librarian, grimoire["item_id"])
+    response = remove_item(client, librarian, grimoire.id)
 
     if removal_allowed:
         assert response.status_code == 200
-        assert item_count(db, grimoire["item_id"]) == 0
+        assert item_count(db, grimoire.id) == 0
     else:
         assert_error_response(response, 409, ITEM_PATH, "delete", expected_fragment="active session")
-        assert item_count(db, grimoire["item_id"]) == 1
+        assert item_count(db, grimoire.id) == 1
 
 
 def test_reader_cannot_remove_an_item(client, db):  # CAT-04, AUTH-05
-    librarian = make_librarian(db)
-    book = add_item(client, librarian, "Protected Tome", "book").json()
+    book = make_book(db)
 
-    response = remove_item(client, make_reader(db, "mage"), book["item_id"])
+    response = remove_item(client, make_reader(db, "mage"), book.id)
 
     assert_error_response(response, 403, ITEM_PATH, "delete", expected_fragment="librarian")
-    assert item_count(db, book["item_id"]) == 1
+    assert item_count(db, book.id) == 1
 
 
 def test_removing_a_nonexistent_item_is_rejected(client, db):  # CAT-04
@@ -191,36 +192,33 @@ def test_status_of_a_reader_with_nothing_going_on(client, db):  # CAT-06
 
 
 def test_status_lists_open_loans_with_their_due_dates(client, db):  # CAT-06
-    librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = add_item(client, librarian, "Open Tome", "book").json()
-    loan = borrow(client, reader, book["item_id"]).json()
+    book = make_book(db)
+    loan = borrow(client, reader, book.id).json()
 
     response = my_status(client, reader)
 
     assert response.status_code == 200
     validate(response.json(), schema_for(STATUS_PATH, "get", 200))
     assert response.json()["open_loans"] == [
-        {"loan_id": loan["loan_id"], "item_id": book["item_id"], "due_at": loan["due_at"], "overdue": False}
+        {"loan_id": loan["loan_id"], "item_id": book.id, "due_at": loan["due_at"], "overdue": False}
     ]
 
 
 def test_status_leaves_out_returned_loans(client, db):  # CAT-06
-    librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = add_item(client, librarian, "Gone Tome", "book").json()
-    loan = borrow(client, reader, book["item_id"]).json()
+    book = make_book(db)
+    loan = borrow(client, reader, book.id).json()
     assert return_loan(client, reader, loan["loan_id"]).status_code == 200
 
     assert my_status(client, reader).json()["open_loans"] == []
 
 
 def test_status_shows_only_the_readers_own_loans(client, db):  # CAT-06, AUTH-06
-    librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
     other = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = add_item(client, librarian, "Someone Elses Tome", "book").json()
-    assert borrow(client, other, book["item_id"]).status_code == 201
+    book = make_book(db)
+    assert borrow(client, other, book.id).status_code == 201
 
     assert my_status(client, reader).json()["open_loans"] == []
 
@@ -233,10 +231,8 @@ def test_status_shows_only_the_readers_own_loans(client, db):  # CAT-06, AUTH-06
     ],
 )
 def test_status_overdue_flag_and_block_state(client, db, days_past_due, overdue_and_blocked):  # CAT-06
-    librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = add_item(client, librarian, "Aging Tome", "book").json()
-    loan = borrow(client, reader, book["item_id"]).json()
+    loan = borrow(client, reader, make_book(db).id).json()
     age_loan_past_due(db, loan["loan_id"], days_past_due=days_past_due)
 
     body = my_status(client, reader).json()
@@ -246,17 +242,16 @@ def test_status_overdue_flag_and_block_state(client, db, days_past_due, overdue_
 
 
 def test_status_shows_the_active_session(client, db):  # CAT-06
-    librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    grimoire = add_item(client, librarian, "Live Grimoire", "grimoire").json()
-    session = start_session(client, reader, grimoire["item_id"]).json()
+    grimoire = make_grimoire(db)
+    session = start_session(client, reader, grimoire.id).json()
 
     response = my_status(client, reader)
 
     validate(response.json(), schema_for(STATUS_PATH, "get", 200))
     assert response.json()["active_session"] == {
         "session_id": session["session_id"],
-        "item_id": grimoire["item_id"],
+        "item_id": grimoire.id,
         "ends_at": session["ends_at"],
     }
 
@@ -269,10 +264,9 @@ def test_status_shows_the_active_session(client, db):  # CAT-06
     ],
 )
 def test_status_session_boundary_at_its_end(client, db, seconds_before_end, session_shown):  # CAT-06
-    librarian = make_librarian(db)
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    grimoire = add_item(client, librarian, "Fading Grimoire", "grimoire").json()
-    session = start_session(client, reader, grimoire["item_id"]).json()
+    grimoire = make_grimoire(db)
+    session = start_session(client, reader, grimoire.id).json()
     reader.clock_time = datetime.fromisoformat(session["ends_at"]) - timedelta(seconds=seconds_before_end)
     db.commit()
 

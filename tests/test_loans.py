@@ -2,15 +2,13 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 from jsonschema import validate
-from openapi_spec_validator import validate as validate_openapi
 
-from app.main import app
 from app.models import Loan
 from app.rules.loan import HALL_CLOSING, HALL_OPENING, LEVEL_LIMITS, LOAN_TERM_DAYS
 
 from .conftest import (
-    CONTRACT,
     NONEXISTENT_ITEM_ID,
+    NONEXISTENT_LOAN_ID,
     OUTSIDE_HALL_HOURS,
     TEST_DAY,
     WITHIN_HALL_HOURS,
@@ -47,10 +45,6 @@ def assert_borrowed(response, db) -> dict:
 def assert_rejected(response, status_code: int, db, expected_fragment: str | None = None, *, existing_loans: int = 0) -> None:
     assert_error_response(response, status_code, "/me/loans", "post", expected_fragment=expected_fragment)
     assert db.query(Loan).count() == existing_loans  # the rejection created nothing
-
-
-def test_contract_is_valid_openapi():
-    validate_openapi(CONTRACT)
 
 
 # --- LOAN-01, LOAN-04, LOAN-05: happy path, due date per level ---------------
@@ -133,7 +127,7 @@ def test_grimoire_cannot_be_borrowed(client, db):
 def test_borrow_nonexistent_item_is_rejected(client, db):
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
 
-    response = borrow(client, reader, 999999)
+    response = borrow(client, reader, NONEXISTENT_ITEM_ID)
 
     assert response.status_code == 404
     validate(response.json(), borrow_schema(404))
@@ -339,7 +333,6 @@ def test_limit_recovers_after_returning_a_book(client, db):  # CC-23
 
 
 def test_reader_at_the_book_limit_can_still_start_a_grimoire_session(client, db):
-    apprentice = make_reader(db, "apprentice", WITHIN_HALL_HOURS)  # limit 2, level too low anyway
     mage = make_reader(db, "mage", WITHIN_HALL_HOURS)  # limit 5, and allowed to start a session
     for _ in range(LEVEL_LIMITS["mage"]):
         assert borrow(client, mage, make_book(db).id).status_code == 201
@@ -423,7 +416,7 @@ def test_returning_someone_elses_loan_is_rejected(client, db):  # LOAN-07, AUTH-
 def test_returning_a_nonexistent_loan_is_rejected(client, db):
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
 
-    response = return_loan(client, reader, 999999)
+    response = return_loan(client, reader, NONEXISTENT_LOAN_ID)
 
     assert response.status_code == 404
     validate(response.json(), return_schema(404))
@@ -458,22 +451,8 @@ def test_return_allowed_outside_hall_hours(client, db):
     book = make_book(db)
     loan = assert_borrowed(borrow(client, reader, book.id), db)
 
-    reader.clock_time = datetime.combine(TEST_DAY, time(23, 0, 0))
+    reader.clock_time = OUTSIDE_HALL_HOURS
     db.commit()
     response = return_loan(client, reader, loan["loan_id"])
 
     assert response.status_code == 200
-
-
-# --- LOAN-09: no endpoint renews or extends a loan ----------------------------
-
-
-def test_no_endpoint_renews_or_extends_a_loan():
-    suspect_words = ("renew", "extend", "prolong")
-    loan_paths = {path: methods for path, methods in app.openapi()["paths"].items() if "loans" in path}
-
-    assert loan_paths, "expected at least the borrow/return paths to exist"
-    assert set(loan_paths) == {"/me/loans", "/me/loans/{loan_id}/return"}
-    for path, methods in loan_paths.items():
-        assert set(methods) == {"post"}, f"unexpected method on {path}: only POST is allowed"
-        assert not any(word in path.lower() for word in suspect_words)

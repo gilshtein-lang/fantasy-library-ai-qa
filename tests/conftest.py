@@ -52,6 +52,9 @@ NONEXISTENT_ITEM_ID = 999999
 # traceback can't be misread as the two ids having been confused with each other.
 NONEXISTENT_USER_ID = 999998
 
+# Same guarantee, for a loan id. Also deliberately distinct from the two above.
+NONEXISTENT_LOAN_ID = 999997
+
 # A moment safely inside hall hours (10:00-20:00) and inside the grimoire session
 # start window (10:00-17:00), shared so every test file picks the same one instead
 # of each re-deriving its own "any time that works" value.
