@@ -15,6 +15,7 @@ from .conftest import (
     make_book,
     make_grimoire,
     make_reader,
+    my_status,
     return_loan,
     start_session,
     status_at,
@@ -154,15 +155,16 @@ def test_level_rejected_even_when_reader_is_also_blocked(client, db):
 def test_becoming_overdue_does_not_touch_an_already_active_session(client, db):
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
     grimoire = make_grimoire(db)
-    session_response = start_session(client, reader, grimoire.id)
-    assert session_response.status_code == 201
-    session_id = session_response.json()["session_id"]
+    session = start_session(client, reader, grimoire.id).json()
 
     loan = borrow(client, reader, make_book(db).id).json()
     age_loan_past_due(db, loan["loan_id"], days_past_due=1)  # reader becomes overdue/blocked
 
-    stored = db.query(GrimoireSession).filter_by(id=session_id).one()
-    assert stored is not None  # the existing session was never touched or cancelled
+    stored = db.query(GrimoireSession).filter_by(id=session["session_id"]).one()
+    assert stored.ends_at.isoformat() == session["ends_at"]  # unchanged: not cut short or cancelled
+    status = my_status(client, reader).json()
+    assert status["blocked"] is True  # the reader is overdue (OVD-04)...
+    assert status["active_session"]["session_id"] == session["session_id"]  # ...but the session still shows
 
 
 # --- OVD-07: the block is lifted only once every overdue loan is returned ---
