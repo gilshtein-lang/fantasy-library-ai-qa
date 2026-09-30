@@ -1,6 +1,6 @@
 # Fantasy Library: Application Design
 
-**Status:** DRAFT v0.2. Sections 1, 2, 3, 4, 5 and 7 are decided. The logging decision is recorded in section 6, its fields are open. Sections 8, 9 and 10 are still to be decided.
+**Status:** DRAFT v0.3. Sections 1, 2, 3, 4, 5 and 7 are decided. The logging decision is recorded in section 6, its fields are open. Sections 8, 9 and 10 are still to be decided.
 
 This document describes how the application in `docs/spec.md` is built. It is written section by section as decisions are made; each significant decision is recorded in `docs/decision-log.md`. The spec stays the single source of truth for behaviour: this document only says where and how each requirement is implemented.
 
@@ -27,9 +27,9 @@ There is no `scripts/` directory (no reader-pool or metrics script exists) and n
 
 **The clock and the individual reader clocks**
 
-- `clock.py` answers one question: what time is it for the user who performs the action, reader or librarian alike (`now_for(user)`, DEC-55). If that user's `clock_time` is set, it returns that. Otherwise it returns `real_now()`: the real time, in the zone named by the `LIBRARY_TIME_ZONE` environment variable (default `Asia/Jerusalem`), with the zone information stripped and fractions of a second discarded (CLK-01, CLK-05, CLK-07, DEC-63). An unresolvable zone name raises a clear error naming the setting and the likely fix, rather than failing obscurely on first use.
+- `clock.py` answers one question: what time is it for the user who performs the action, reader or librarian alike (`now_for(user)`, DEC-55). If test mode is on (the `TEST_MODE` environment variable is exactly `1`, DEC-65) and that user's `clock_time` is set, it returns that. Otherwise, and always outside test mode, it returns `real_now()`: the real time, in the zone named by the `LIBRARY_TIME_ZONE` environment variable (default `Asia/Jerusalem`), with the zone information stripped and fractions of a second discarded (CLK-01, CLK-05, CLK-07, DEC-63). An unresolvable zone name raises a clear error naming the setting and the likely fix, rather than failing obscurely on first use.
 - The endpoint asks `clock.py` for Now of the current user and passes it to the rules. The rules know nothing about how that Now was obtained.
-- There is no test-mode switch and no endpoint that sets a clock (DEC-58, amending this section's original plan): `clock_time` can always be written on any user, reader or librarian, directly in the database. Tests do exactly that; nothing in the running application ever writes it.
+- There is no endpoint that sets a clock (DEC-58, amending this section's original plan). `clock_time` can be written on any user, reader or librarian, directly in the database, and it takes effect only in test mode, which is on only when `TEST_MODE` is exactly `1` (DEC-65). Tests do exactly that; nothing in the running application ever writes it.
 - Two readers on one grimoire (CLK-06, GRM-05): the grimoire is busy until the moment stored when the session started, and that moment is compared with Now of the reader who asks for the grimoire. In tests both clocks are set to the same time.
 - A librarian has no clock of their own in the sense a reader does, but `now_for(librarian)` is still real time unless a test sets `clock_time` on that row too (DEC-55). This matters for CAT-04: a reader's session can look already finished to a librarian acting on the real clock while the reader's own clock still shows it running.
 
@@ -44,7 +44,7 @@ Four tables. Types are described in words; the time storage format is decided in
 ```
 users      id, login (unique), password_hash, role (reader | librarian),
            level (empty for a librarian),
-           clock_time (empty: real time; otherwise the reader's clock is fixed at this moment)
+           clock_time (empty: real time; otherwise, in test mode only, the reader's clock is fixed at this moment)
 items      id, title, kind (book | grimoire), copies (2 for a book, 1 for a grimoire)
 loans      id, reader_id, item_id, borrowed_at, due_date (a date without time),
            returned_at (empty while the loan is open)
@@ -96,9 +96,9 @@ contract, including request and response bodies, is `openapi.yaml`.
 
 ## 5. Time and clocks
 
-**Decided (DEC-55, DEC-58, DEC-63).**
+**Decided (DEC-55, DEC-58, DEC-63, DEC-65).**
 
-- There is no test-only endpoint and no test-mode switch (amending this section's original plan, DEC-58). A `clock_time` on any user, reader or librarian, is always settable and always takes effect the moment it is set; the application itself never writes it.
+- There is no test-only endpoint (amending this section's original plan, DEC-58). Test mode is a strict switch, the `TEST_MODE` environment variable with the exact value `1`, read at every call (DEC-65). In test mode a `clock_time` on any user, reader or librarian, takes effect the moment it is written; outside test mode it is ignored. The application itself never writes it.
 - Every stored and compared moment is a plain value with no time zone attached, and is understood to already be in the library's one fixed zone (CLK-05): the real-time clock (`real_now()` in `app/clock.py`) reads the zone from the `LIBRARY_TIME_ZONE` environment variable, defaulting to `Asia/Jerusalem`, and strips the zone information before returning. Fractions of a second are always discarded (CLK-07).
 - A librarian's Now is `now_for(librarian)`: real time unless that librarian's own `clock_time` is set (DEC-55). This is what CAT-04 uses to compare against a session's `ends_at` when a librarian tries to remove a grimoire; a reader whose clock is set into the past can look "already finished" to a librarian acting on the real clock.
 
@@ -138,4 +138,5 @@ To be decided (a table from each requirement to the endpoint or rule that implem
 ## Change history
 
 - **v0.1:** first draft. Sections 1, 2 and the logging decision.
+- **v0.3 (2026-09-30):** the clock (sections 3, 4 and 5) brought in line with DEC-65: test mode is a strict `TEST_MODE` switch, and a stored `clock_time` is ignored outside it.
 - **v0.2 (2026-09-29):** sections 3, 4, 5 and 7 filled in from decisions already standing in the code (DEC-48, DEC-49, DEC-55, DEC-58, DEC-52), and from two decisions made during this update (DEC-62, DEC-63). Section 1's clock description and project-structure diagram corrected to match the code (no test mode, no `scripts/`, no `docker-compose.yml`; `locks.py` and `security.py` added). Section 2's locking and "second line of defence" bullets corrected: the reader's row is locked too, in a fixed order, and the partial unique index was never built. The lead lifted the documentation freeze for this file for this update.

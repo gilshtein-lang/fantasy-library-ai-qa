@@ -13,6 +13,7 @@ import yaml  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from jsonschema import validate  # noqa: E402
 
+from app.clock import TEST_MODE_ON_VALUE, TEST_MODE_VARIABLE  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Item, Loan, User  # noqa: E402
@@ -28,6 +29,13 @@ def db():
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture(autouse=True)
+def enable_test_mode(monkeypatch):
+    """Every test runs in test mode (CLK-02), because that is the only mode in which a stored
+    reader clock is honoured. The few tests about the mode itself change it with use_test_mode."""
+    monkeypatch.setenv(TEST_MODE_VARIABLE, TEST_MODE_ON_VALUE)
 
 
 @pytest.fixture
@@ -211,6 +219,14 @@ def my_status(client, user: User):
 def use_time_zone(monkeypatch, zone: str) -> None:
     """Run the application in the library time zone `zone` (CLK-05) for the rest of the test."""
     monkeypatch.setenv("LIBRARY_TIME_ZONE", zone)
+
+
+def use_test_mode(monkeypatch, value: str | None) -> None:
+    """Set the test-mode variable to `value` for the rest of the test; None removes it (CLK-02)."""
+    if value is None:
+        monkeypatch.delenv(TEST_MODE_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(TEST_MODE_VARIABLE, value)
 
 
 def set_clock(db, user: User, moment: datetime) -> None:

@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.7. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review; the status of each is stated in its entry and in the summary table.
+**Status:** v0.8. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30; the status of each is stated in its entry and in the summary table.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -82,6 +82,7 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-62 | Same-reader races (C3) | Row lock on the item only (DEC-43, DEC-52) | Also lock the reader's row, fixed order | Amends DEC-43, DEC-52 |
 | DEC-63 | Library time zone (CLK-05) | Machine's local zone, unconfigured | `LIBRARY_TIME_ZONE`, default `Asia/Jerusalem` | Different |
 | DEC-64 | Login timing side channel | Not recorded | Closed (constant-time check) | n/a |
+| DEC-65 | Test mode kept as a strict switch, no endpoint | Rewrite the requirements to match the code (option 1) | A strict environment-variable switch (option 3) | Different |
 
 ---
 
@@ -523,6 +524,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Lead decided:** accepted. Tests write `clock_time` for a reader (or a librarian) straight into the database, and this is treated as sufficient. The project note records it as accepted, without the lead's own words.
 - **Consequences:** CLK-02, CLK-03 and CLK-04 have no tests, and neither have CC-49 and CC-50, because they are not testable in this architecture. CLK-01, CLK-06 and CLK-07 are exercised indirectly by the rule tests. The separate Docker Compose profile for the CLK-04 check (DEC-33) does not exist either.
 - **Amends:** DEC-21 and DEC-30 in part (the per-reader clock stays; the endpoint to set it is not built).
+- **Amended by:** DEC-65, which adds a strict test-mode switch. The consequences above no longer hold: CLK-02 to CLK-04, CC-49 and CC-50 now have tests.
 - **Affects:** CLK-02 to CLK-04, CC-49, CC-50.
 
 ### DEC-59. Test data created directly in the database
@@ -571,6 +573,18 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Verified:** a test measures the median response time over 15 requests for a wrong password against a real login and for an unknown login, and asserts they are within a factor of 10 of each other — wide enough not to flake, narrow enough that the original unconditional short-circuit (measured about the same wall-clock ratio as the PBKDF2 cost itself, well past 10x) still fails it.
 - **Affects:** AUTH-02, AUTH-03.
 
+### DEC-65. Test mode kept as a strict switch, without an endpoint
+- **Context:** DEC-58 accepted that no test-mode endpoint exists and that tests write `clock_time` into the database. That left the application honouring a stored `clock_time` in every deployment, so the second sentence of CLK-04 ("outside test mode all readers use the real time") was not true of the code, and CLK-04, a Critical requirement (DEC-33), had no test.
+- **Options:** (1) rewrite CLK-02 to CLK-04 and CC-49 and CC-50 to match the code and cover them with structural tests (no route or field sets a clock); (2) keep the wording and add a note pointing at DEC-58; (3) add a strict environment-variable switch so that a stored clock is honoured only in test mode, without any endpoint.
+- **AI recommended:** (1), with (3) as a strengthening if the lead wanted the application not to trust a stored clock at all.
+- **Lead decided:** (3), on 2026-09-30, and allowed a one-time update of the documents to match.
+- **Reasoning:** the lead's own words, translated: "Option 3: a hard protection is needed."
+- **Decision:** `app/clock.py` reads the variable `TEST_MODE` at every call, and test mode is on only when its value is exactly `1`. `now_for(user)` returns the stored `clock_time` only in test mode; otherwise it returns the real time and ignores the stored value. The application has no endpoint and no field that sets a clock, in any mode. The shared test setup switches test mode on for every test; the tests about the mode itself change it one test at a time.
+- **Why strict:** a misspelt or half-meant value (`true`, `yes`, ` 1`) must never switch stored clocks on in a real deployment. The variable is read at every call, so the off state is tested in the same instance and no second application instance is needed.
+- **Verified:** `tests/test_test_mode.py` (40 tests): off when the variable is missing and for every other value; a stored clock of 11:00 ignored when the real time is 03:00, for borrowing and for starting a session; the same setup honoured in test mode; no route or contract field about clocks; a clock named in a body refused with a 422 that points at the field; a clock in the query string never used. Each check was proven red by deliberately breaking the code.
+- **Amends:** DEC-58 (in part: the switch is added and CLK-02 to CLK-04, CC-49 and CC-50 are now tested), DEC-21 (CLK-02 stands as written in the requirement).
+- **Affects:** CLK-02, CLK-03, CLK-04, CC-49, CC-50.
+
 ---
 
 ## 3. Where the lead changed course
@@ -596,6 +610,7 @@ These are the moments where the lead's decision differed from the AI's recommend
 - **DEC-59:** chose direct database inserts for test data, against the API-created items that the test strategy suggests, so that a broken API cannot break unrelated tests.
 - **DEC-61:** declined a mechanical guard against duplicated test helpers that the AI had already written and verified.
 - **DEC-62:** chose to lock the reader's row as well as the item's, rather than build the partial unique index DEC-43 had always planned, once a review showed the index would only have covered one of the three gaps found.
+- **DEC-65:** chose a strict environment-variable switch for stored clocks, over the AI's recommendation to only rewrite the requirements, because the application should not trust a stored clock at all outside test mode.
 
 ---
 
@@ -625,7 +640,7 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
 - Sections of `docs/design.md` still open: the fields of the request log (DEC-41: `main.py` has no logging layer yet), the minimal UI (DEC-18: not in the supplied files), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 and DEC-62 has never met PostgreSQL), the traceability table.
-- Review by the lead of DEC-48 to DEC-57, DEC-62 to DEC-64.
+- Review by the lead of DEC-48 to DEC-57, DEC-62 to DEC-65.
 - The source of DEC-45 (see its entry).
 - `docs/test-strategy.md` describes a test-mode clock endpoint (DEC-58 amended this away), a script-built reader pool (DEC-59 amended this away), and "one concurrency test (GRM-10)" (now five: GRM-10, LOAN-13, GRM-06, LOAN-02, LOAN-12, per DEC-62); it needs its own unfreezing to catch up.
 
@@ -633,5 +648,6 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 
 ## 6. Change history
 
+- **v0.8 (2026-09-30):** DEC-65 added; DEC-58 annotated as amended by it. The lead lifted the documentation freeze once, for `docs/spec.md` (v1.5), `docs/critical-cases.md` (v0.3), this file, `docs/test-strategy.md` (v0.4) and `docs/design.md` (v0.3), for this change only.
 - **v0.7 (2026-09-29):** DEC-62 to DEC-64 added, closing findings C3, M2 (partly, by amending DEC-52's own text), and M4 and L7 from the QA Lead review of 2026-09-28. DEC-43 and DEC-52 amended in place rather than only cross-referenced, so a reader of either entry sees the correction without following a link. "Not decided yet" brought in line with the code again: the design-document sections these three decisions fill are noted as still needing `docs/design.md` itself updated, and a new bullet flags that `docs/test-strategy.md` has fallen behind the same way `docs/design.md` had in v0.6. The lead lifted the documentation freeze for `docs/design.md` and `docs/test-strategy.md` in addition to this file, for this update (see their own change histories).
 - **v0.6 (2026-09-28):** DEC-45 to DEC-61 added; DEC-46 written from spec v1.4; the section "Not decided yet" brought in line with the code; this history added. The lead lifted the documentation freeze for this file only, for this update. No other document was changed.

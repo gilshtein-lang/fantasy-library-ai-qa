@@ -1,6 +1,6 @@
 # Fantasy Library: Specification
 
-**Status:** v1.4, approved. Changes since v1.3 are listed in section 7.
+**Status:** v1.5, approved. Changes since v1.3 are listed in section 7.
 
 This document is the single source of truth for the application. The application is built from it, and AI-generated test design is derived from it. Every requirement is one verifiable statement with a unique ID.
 
@@ -163,9 +163,9 @@ All numbers live here. Requirements refer to this table rather than repeating th
 ### CLK: Controllable clock (test mode)
 
 - **CLK-01.** The application obtains Now only from a single clock component, which supplies the time for the acting reader. No other part of the code reads the system time directly. The lifetime of a token (AUTH-08) is measured with the real time supplied by the same component.
-- **CLK-02.** Test mode is enabled only through an environment variable. It is off by default.
-- **CLK-03.** In test mode, an endpoint exists that sets the clock of a given reader. After being set, that reader's time stays fixed until it is set again. A reader whose clock was never set uses the real time.
-- **CLK-04.** Outside test mode, this endpoint does not exist and no clock can be changed. All readers use the real time.
+- **CLK-02.** Test mode is enabled only through the environment variable `TEST_MODE`, and only when its value is exactly `1`. It is off by default: a missing variable, or any other value, leaves it off.
+- **CLK-03.** In test mode, the clock of a reader can be set. The application offers no way to do this; the test setup sets it directly in the database. After being set, that reader's time stays fixed until it is set again. A reader whose clock was never set uses the real time.
+- **CLK-04.** Outside test mode, every stored reader clock is ignored: all readers use the real time. In no mode does the application offer any way to set or change a clock.
 - **CLK-05.** All dates and hall hours are evaluated in one fixed time zone configured for the application.
 - **CLK-06.** In test mode, every rule is evaluated using the clock of the reader who performs the action. This includes the time until which a grimoire is busy (GRM-05): it is compared with the requesting reader's time.
 - **CLK-07.** Now is always expressed in whole seconds; fractions of a second are discarded, not rounded. Every comparison with a boundary (hall hours, session end, due date, overdue) uses this value.
@@ -183,6 +183,7 @@ All numbers live here. Requirements refer to this table rather than repeating th
 
 ## 7. Change history
 
+- **v1.5:** CLK-02, CLK-03 and CLK-04 amended (decisions DEC-58 and DEC-65 in `docs/decision-log.md`). The test-only endpoint that sets a reader's clock is removed from the requirements: the clock is set directly in the database by the test setup. Test mode stays, as a strict environment-variable switch that decides whether a stored clock is honoured at all; outside test mode every stored clock is ignored. The application offers no way to set a clock in any mode. Status line updated.
 - **v1.4:** logout and token lifetime added (decision DEC-46 in `docs/decision-log.md`), because the first versions of the spec did not cover them. AUTH-07 and AUTH-08 added; CLK-01 amended; a "Log out" row added to section 3 and a "Token lifetime" row to section 4. Status line updated.
 - **v1.3:** OVD-03 and OVD-06 aligned with CLK-07: "00:00" written as "00:00:00". No change in meaning.
 - **v1.2:** time is evaluated in whole seconds, fractions discarded (decision DEC-40 in `docs/decision-log.md`). CLK-07 added. Boundary times in LOAN-11, GRM-03 and GRM-05 and in the parameters table written with seconds; glossary terms "Now" and "Overdue" and OVD-02 amended. Status line updated to approved.

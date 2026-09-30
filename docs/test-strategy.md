@@ -1,6 +1,6 @@
 # Test Strategy
 
-**Status:** v0.3. Sections 2 to 4 corrected to match the code; approved as corrected.
+**Status:** v0.4. The account of the clock and of CLK-02 to CLK-04 corrected after DEC-65; approved as corrected.
 
 A short strategy for verifying the Fantasy Library against `docs/spec.md`. Decisions behind it are recorded in `docs/decision-log.md`. CI, quality gates and defect seeding are out of this version (see section 6).
 
@@ -25,7 +25,7 @@ Functional correctness matters more than interface depth. Rules and boundaries a
 | **Normal** | AUTH-02 to AUTH-04, AUTH-07, CAT-01, CAT-02, CAT-05, CAT-06, LVL-01, LVL-02, LVL-04, LOAN-09 | A "works" check and one negative case |
 | **Indirect** | AUTH-01, CLK-01, CLK-02, LOAN-05, LOAN-10, OVD-08 | Not tested on their own: setup, design review, or asserted inside other tests (every negative test checks that a reason is stated, LOAN-10) |
 
-The depth depends on the nature of the rule, not only on its priority. A binary rule stays short even when it is Critical. Example: CLK-04 was meant to need one or two checks (the time-setting endpoint does not exist outside test mode); in the event there is no test-mode endpoint at all (DEC-58), so CLK-04, along with CLK-02 and CLK-03, has no test and is carried in section 6 as a gap instead.
+The depth depends on the nature of the rule, not only on its priority. A binary rule stays short even when it is Critical. Example: CLK-04 needs one or two checks: with test mode off a stored reader clock is ignored, and nothing in the application can set a clock (DEC-65).
 
 AUTH-07 and AUTH-08 (logout and token lifetime) were added to `docs/spec.md` after this table was first written (DEC-46) and are placed here rather than in a table revision, to avoid re-approving the whole table for two rows.
 
@@ -37,14 +37,14 @@ AUTH-07 and AUTH-08 (logout and token lifetime) were added to `docs/spec.md` aft
 - **CLK-07** is checked with a time that carries fractions of a second: for example, 17:00:00.9 is treated as 17:00:00 and a session start is accepted, while 17:00:01.0 is rejected.
 - **UI tests** cover only 3 to 5 end-to-end flows: login, borrowing a book, a rejection with the reason shown on the page, a grimoire session, and returning a book. UI tests do not repeat boundary checks.
 - **Concurrency tests:** two simultaneous requests, exactly one succeeds. Originally planned as one test (GRM-10: two sessions for the same grimoire); in the event five are needed, because the item-only lock first built for GRM-10 does not by itself stop one reader racing themselves across two different items, so LOAN-13, GRM-06, LOAN-02 and LOAN-12 each need their own (DEC-62). All five run on SQLite only; see the limit recorded against DEC-52 and DEC-62 in `docs/decision-log.md`.
-- **CLK-04 is not checked** (amending this section's original plan). It was to be checked with a second application instance, test mode off, started by a separate Docker Compose profile. There is no test mode and no such endpoint at all (DEC-58), so there is nothing left for a second instance to prove; CLK-04 is carried in section 6 as an accepted gap instead.
+- **CLK-04 is checked in one application instance** (amending this section's original plan of a second instance, test mode off, started by a separate Docker Compose profile). Test mode is an environment variable read at every call (DEC-65), so a test switches it off for itself and no second instance is needed. The checks are in `tests/test_test_mode.py`.
 
 ---
 
 ## 4. Test data and environment
 
 - **The application runs against SQLite in tests, not PostgreSQL** (amending this section's original plan; DEC-20 is still undecided, see `docs/decision-log.md` section 5). There is no Docker Compose file.
-- **Time:** there is no test mode and no test-only endpoint (DEC-58, amending this section's original plan). Any user's clock — reader or librarian — is set by writing `clock_time` directly into the database; the value carries fractions of a second, so CLK-07 can be checked exactly as planned. Rules receive the time as a parameter; only its source differs. Tests with two readers on one grimoire (GRM-05, GRM-10) set both clocks to the same time.
+- **Time:** there is no test-only endpoint (DEC-58, amending this section's original plan). Test mode is the environment variable `TEST_MODE`, on only for the exact value `1` (DEC-65); the shared test setup switches it on for every test. Any user's clock — reader or librarian — is set by writing `clock_time` directly into the database, and without test mode the stored value is ignored; the value carries fractions of a second, so CLK-07 can be checked exactly as planned. Rules receive the time as a parameter; only its source differs. Tests with two readers on one grimoire (GRM-05, GRM-10) set both clocks to the same time.
 - **Users:** there is no pre-built pool and no script (DEC-59, amending this section's original plan). Shared factories in `tests/conftest.py` (`make_reader`, `make_librarian`) insert a fresh user directly into the database for each test that needs one, using the application's own password-hashing function. The application has no endpoint for creating users.
 - **Books and grimoires:** mostly inserted directly into the database (`make_book`, `make_grimoire` in `tests/conftest.py`, DEC-59), with unique titles. Created through the librarian API (CAT-03) only in the tests where a catalog endpoint is itself the thing under test (`tests/test_catalog.py`), so a broken catalog endpoint cannot fail unrelated tests. Assertions look up items by id or title and never rely on counts of catalog records.
 - **Clean state between runs:** the database is recreated before each run (in CI it is new every time; locally `docker compose down -v`). If the pool is exhausted, the run fails with a clear message. The pool is sized with a reserve.
@@ -94,13 +94,13 @@ The AI writes the entries from the lead's corrections, and the lead confirms the
 - Deliberately seeded defects (to be decided once tests exist)
 - Tooling for UI tests
 - Format of the release summary
-- CLK-02, CLK-03, CLK-04, and the related CC-49, CC-50: no test-mode endpoint exists to check them against (DEC-58); accepted as untestable in this architecture rather than covered another way.
 - A real PostgreSQL run: the locking in DEC-52 and DEC-62 is only proved correct on SQLite, which cannot tell a per-row lock apart from a global one (finding M2, 2026-09-28 QA Lead review).
 
 ---
 
 ## 7. Change history
 
+- **v0.4 (2026-09-30):** CLK-02 to CLK-04 and CC-49, CC-50 are no longer a gap: DEC-65 adds a strict test-mode switch and `tests/test_test_mode.py` covers them. Sections 2, 3 and 6 corrected accordingly.
 - **v0.3 (2026-09-29):** sections 2 to 4 corrected to match the code, which departed from this strategy's original plan in three places recorded in `docs/decision-log.md` (DEC-58: no test-mode clock endpoint; DEC-59: no reader-pool script, mostly direct database inserts instead of the librarian API; DEC-20 still undecided: SQLite, not PostgreSQL, and no Docker Compose file). AUTH-07 and AUTH-08 added to the risk table. Concurrency testing corrected from one test to five (DEC-62). CLK-02 to CLK-04 and CC-49, CC-50 moved to section 6 as an accepted gap, and the PostgreSQL run added there as an open item. The lead lifted the documentation freeze for this file for this update.
 - **v0.2:** time is evaluated in whole seconds (CLK-07, decision DEC-40 in `docs/decision-log.md`). CLK-07 placed in the High tier; boundary examples in section 3 written with seconds; a check of CLK-07 added; the time-setting endpoint must accept fractions of a second. Status updated to approved.
 - **v0.1:** first draft, approved by the lead.

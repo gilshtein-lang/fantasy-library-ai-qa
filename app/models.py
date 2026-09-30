@@ -14,7 +14,7 @@ class User(Base):
     password_hash: Mapped[str]
     role: Mapped[str]  # reader | librarian
     level: Mapped[str | None]  # apprentice | mage | archmage
-    clock_time: Mapped[datetime | None]  # empty: real time
+    clock_time: Mapped[datetime | None]  # honoured only in test mode (CLK-02); empty: real time
 
 
 class Item(Base):

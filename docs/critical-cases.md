@@ -1,6 +1,6 @@
 # Reference List of Critical Cases
 
-**Status:** v0.2, approved.
+**Status:** v0.3, approved.
 
 ## Purpose and rules
 
@@ -95,14 +95,14 @@ Every rejected downgrade leaves the level unchanged.
 | CC-47 | AUTH-06 | Reader A tries to start a session on behalf of Mage B | Rejected; the grimoire stays free | Own account only |
 | CC-48 | AUTH-06 | Reader A tries to return reader B's loan | Rejected; the loan stays open | Own account only |
 
-## CLK: Test mode is absent when off
+## CLK: Stored clocks are ignored when test mode is off
 
-These run against the extra application instance started with test mode off.
+These run in one application instance. Test mode is switched by the environment variable, one test at a time.
 
 | ID | Req | Case | Expected | Basis |
 |---|---|---|---|---|
-| CC-49 | CLK-04 | Call the endpoint that sets a reader's clock | The endpoint does not exist | Test mode off |
-| CC-50 | CLK-04 | After that attempt, check the reader's time | Real time, unchanged | No clock can be changed |
+| CC-49 | CLK-04 | Test mode off; a reader's stored clock shows 11:00 (hall open) while the real time is 03:00 (hall closed); the reader borrows a book, and separately starts a session | Both rejected as outside hall hours; the stored clock is ignored | Test mode off |
+| CC-50 | CLK-04 | Test mode on; a request names a clock (`clock_time` in the body or the query string); the routes and the contract are searched for anything that sets a clock | A body naming it is refused (422); no stored clock changes; no route or field for setting a clock exists | No clock can be changed through the application |
 
 ---
 
@@ -141,5 +141,6 @@ These run against the extra application instance started with test mode off.
 
 ## Change history
 
+- **v0.3:** CC-49 and CC-50 rewritten for the amended CLK-02 to CLK-04 (decisions DEC-58 and DEC-65 in `docs/decision-log.md`): the second application instance and the test-only endpoint are gone, the cases now check that a stored clock is ignored when test mode is off and that nothing in the application can set a clock. No case added or removed.
 - **v0.2:** time is evaluated in whole seconds (CLK-07, decision DEC-40 in `docs/decision-log.md`). Boundary times rewritten with seconds, one-second differences on each side of every boundary. No case added or removed. The observation about time precision removed. Status updated to approved.
 - **v0.1:** first draft, approved by the lead.

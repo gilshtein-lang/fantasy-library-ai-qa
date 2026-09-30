@@ -74,7 +74,7 @@ def remove_item(
         raise HTTPException(status_code=404, detail="Item not found")
 
     # A librarian has no clock of their own (design.md section 5): real time, same as
-    # now_for() already falls back to for any user whose clock_time is unset.
+    # now_for() already falls back to for any user whose clock_time is unset or ignored.
     now = now_for(current_user)
 
     has_active_loan = (
