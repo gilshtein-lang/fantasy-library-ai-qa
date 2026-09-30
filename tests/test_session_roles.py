@@ -29,7 +29,7 @@ def assert_not_found(response) -> None:
 # --- AUTH-05: only a reader may start a grimoire session ---------------------
 
 
-def test_librarian_cannot_start_grimoire_session(client, db):
+def test_librarian_cannot_start_grimoire_session(client, db):  # CC-45
     librarian = make_librarian(db, clock_time=WITHIN_HALL_HOURS)
     grimoire = make_grimoire(db)
 

@@ -1,23 +1,14 @@
-from jsonschema import validate
-
 from app.models import GrimoireSession, Loan
 
 from .conftest import (
     NONEXISTENT_USER_ID,
+    assert_validation_error,
     login,
     make_book,
     make_grimoire,
     make_librarian,
     make_reader,
-    schema_for,
 )
-
-
-def assert_validation_error(response, path: str, method: str = "post") -> None:
-    assert response.status_code == 422
-    body = response.json()
-    validate(body, schema_for(path, method, 422))
-    assert body["detail"]  # non-empty list of field errors
 
 
 # --- /auth/login ---------------------------------------------------------------

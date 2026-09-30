@@ -87,7 +87,7 @@ def test_due_date_across_calendar_boundaries(client, db, borrowed_on, level, exp
 # --- AUTH-05: only a reader may borrow or return -----------------------------
 
 
-def test_librarian_cannot_borrow_a_book(client, db):
+def test_librarian_cannot_borrow_a_book(client, db):  # CC-44
     librarian = make_librarian(db, clock_time=WITHIN_HALL_HOURS)
     book = make_book(db)
 
@@ -225,7 +225,7 @@ def test_hours_rejected_even_when_no_copy_is_available(client, db):
         pytest.param(datetime.combine(TEST_DAY, HALL_CLOSING), False, id="closing"),
     ],
 )
-def test_borrow_hall_hours_boundaries(client, db, moment, accepted):  # LOAN-11
+def test_borrow_hall_hours_boundaries(client, db, moment, accepted):  # LOAN-11, CC-24 to CC-27
     reader = make_reader(db, "mage", moment)
     book = make_book(db)
 
@@ -399,7 +399,7 @@ def test_return_makes_the_copy_available_again(client, db):  # LOAN-06
     assert stored.returned_at == WITHIN_HALL_HOURS
 
 
-def test_returning_someone_elses_loan_is_rejected(client, db):  # LOAN-07, AUTH-06
+def test_returning_someone_elses_loan_is_rejected(client, db):  # LOAN-07, AUTH-06, CC-48
     owner = make_reader(db, "mage", WITHIN_HALL_HOURS)
     someone_else = make_reader(db, "mage", WITHIN_HALL_HOURS)
     book = make_book(db)

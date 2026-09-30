@@ -274,3 +274,16 @@ def assert_error_response(
     if expected_fragment is not None:
         assert expected_fragment in body["detail"]
     return body
+
+
+def assert_validation_error(response, path: str, method: str = "post", *, field: str | None = None) -> None:
+    """A 422 whose body matches the contract and lists at least one field error.
+
+    When `field` is given, that field must be the one the error points at, so the test proves
+    the request was refused for the reason it names and not for some unrelated one."""
+    assert response.status_code == 422
+    body = response.json()
+    validate(body, schema_for(path, method, 422))
+    assert body["detail"]  # non-empty list of field errors
+    if field is not None:
+        assert any(error["loc"][-1] == field for error in body["detail"]), body["detail"]

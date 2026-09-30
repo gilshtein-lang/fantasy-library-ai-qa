@@ -63,7 +63,7 @@ def test_loan_overdue_the_day_after_its_due_date(client, db):
 # --- OVD-04: a reader with an overdue loan cannot borrow ---------------------
 
 
-def test_reader_with_overdue_loan_cannot_borrow(client, db):
+def test_reader_with_overdue_loan_cannot_borrow(client, db):  # CC-33
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
     loan = borrow(client, reader, make_book(db).id).json()
     age_loan_past_due(db, loan["loan_id"], days_past_due=1)
@@ -88,7 +88,7 @@ def test_block_checked_before_hall_hours_for_borrow(client, db):
 # --- OVD-05, GRM-07: a reader with an overdue loan cannot start a session ----
 
 
-def test_reader_with_overdue_loan_cannot_start_a_grimoire_session(client, db):
+def test_reader_with_overdue_loan_cannot_start_a_grimoire_session(client, db):  # CC-16
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
     loan = borrow(client, reader, make_book(db).id).json()
     age_loan_past_due(db, loan["loan_id"], days_past_due=1)

@@ -59,7 +59,7 @@ def test_contract_is_valid_openapi():
 # --- GRM-01: level ---------------------------------------------------------
 
 
-def test_mage_starts_grimoire_session(client, db):
+def test_mage_starts_grimoire_session(client, db):  # CC-02
     now = at(OPENING.hour + 2)  # any moment inside the allowed window
     mage = make_reader(db, "mage", now)
     grimoire = make_grimoire(db)
