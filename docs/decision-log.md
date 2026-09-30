@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.6. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28; the status of each is stated in its entry and in the summary table.
+**Status:** v0.7. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review; the status of each is stated in its entry and in the summary table.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -79,6 +79,9 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-59 | Test data created directly in the database | API-created items (test strategy) | Direct database inserts | Different |
 | DEC-60 | Technique for concurrency tests | Not recorded | Settled in session | n/a |
 | DEC-61 | Automatic guard against duplicated test helpers | AI wrote and verified it | Declined | Different |
+| DEC-62 | Same-reader races (C3) | Row lock on the item only (DEC-43, DEC-52) | Also lock the reader's row, fixed order | Amends DEC-43, DEC-52 |
+| DEC-63 | Library time zone (CLK-05) | Machine's local zone, unconfigured | `LIBRARY_TIME_ZONE`, default `Asia/Jerusalem` | Different |
+| DEC-64 | Login timing side channel | Not recorded | Closed (constant-time check) | n/a |
 
 ---
 
@@ -404,7 +407,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
   - a `clock_time` column in the users table (empty means real time), which follows from DEC-30;
   - a unique login;
   - the due date stored as a date without time (A-03);
-  - a partial unique index that allows one open loan per reader and item, as a safety net for LOAN-12.
+  - ~~a partial unique index that allows one open loan per reader and item, as a safety net for LOAN-12~~ — never built; superseded by DEC-62, which closes the same gap (and two others) with a lock instead.
 - **Costs accepted:** the application cannot say which copy a reader holds; availability is counted, not read; whether a grimoire is busy is not stored but found by comparing the end of the session with the Now of the reader who asks (CLK-06).
 - **Affects:** CAT-05, LOAN-12, LOAN-13, GRM-05, GRM-10, CLK-03, CLK-06, `docs/design.md` section 2.
 
@@ -476,7 +479,8 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Status:** made in code by the AI, not yet reviewed by the lead.
 - **Options:** `SELECT ... FOR UPDATE` (the mechanism `docs/design.md` section 2 names); a dummy `UPDATE` of the item row.
 - **Decision:** a dummy `UPDATE items SET title = title WHERE id = ...`, run right before the check that can race (grimoire busy, free copy). SQLite ignores `SELECT ... FOR UPDATE`; the `UPDATE` takes a real write lock there and has the same effect on PostgreSQL. The lock is on one item's row, so different items still run in parallel (CC-14). When the check fails, the endpoint rolls back at once to release the lock.
-- **Limit:** the mechanism was tested only on SQLite. It has never been run against a real PostgreSQL, although DEC-20 chose PostgreSQL.
+- **Limit:** the mechanism was tested only on SQLite. It has never been run against a real PostgreSQL, although DEC-20 chose PostgreSQL. SQLite takes a write lock on the whole database for any `UPDATE`, so a test that only checks two different items both succeed cannot tell a per-row lock apart from a global one; nothing here was in fact proof of per-row granularity (QA Lead review, 2026-09-28, finding M2).
+- **Gap found:** the lock was only ever taken on the item's row. Two requests from the *same reader* for two *different* items both passed every per-reader check side by side, because nothing serialized them (QA Lead review, 2026-09-28, finding C3). Closed by DEC-62.
 - **Affects:** GRM-04, GRM-10, LOAN-13, CC-14, CC-19. Fills `docs/design.md` section 7.
 
 ### DEC-53. Level change endpoint
@@ -543,6 +547,30 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Reasoning:** not recorded beyond the choice. The class of duplication is watched by hand: the written rule and a periodic QA Lead review.
 - **Note:** the same test is not to be proposed again without a new reason.
 
+### DEC-62. Same-reader races locked, not just item races
+- **Context:** a QA Lead review (2026-09-28) found that DEC-43's planned partial unique index was never built, and that DEC-52's item-row lock does nothing for two requests of the *same reader* racing for *different* items: nothing stopped a reader from passing LOAN-02, LOAN-12 or GRM-06 twice at once (finding C3). Demonstrated with three failing tests before any fix (borrowing one book twice, two books at the limit, two grimoire sessions).
+- **Options:** (a) treat it as out of scope and record it as a known limitation; (b) build the partial unique index DEC-43 always planned, covering only LOAN-12; (c) lock the reader's row the same way the item's row is already locked (DEC-52), in `POST /me/loans` and `POST /me/sessions`, covering LOAN-02, LOAN-12 and GRM-06 with one mechanism.
+- **Lead decided:** (c), on 2026-09-29, because it allows moving onto PostgreSQL and closes all three gaps at once, not only LOAN-12.
+- **Decision:** `app/locks.py` holds both locks side by side: `lock_reader` and `lock_item`, the same dummy-`UPDATE` technique as DEC-52. They are always taken **reader first, then item**, in every endpoint that takes both, so two requests can never wait on each other in the opposite order (a deadlock risk that only shows up on PostgreSQL, not on SQLite). A request that is rejected after locking calls `db.rollback()` at once, same as DEC-52.
+- **Consequence:** the partial unique index from DEC-43 is not built; this mechanism supersedes it.
+- **Limit:** proved on SQLite with three tests that race the same reader against themselves (borrow same book, borrow two books at the limit, start two sessions) and confirmed red on the code before this decision. Like DEC-52, the per-row behaviour itself is unverified on PostgreSQL.
+- **Affects:** LOAN-02, LOAN-12, GRM-06, CC-14, CC-19. Amends DEC-43 (drops the unique index), amends DEC-52 (adds the reader lock and the fixed lock order). Fills `docs/design.md` sections 2 and 7.
+
+### DEC-63. Library time zone made configurable
+- **Context:** CLK-05 (spec v1.3) requires all dates and hall hours to be evaluated in one fixed, configured time zone. The code read `datetime.now()` with no zone at all: whatever zone the machine happened to be in (a QA Lead review, 2026-09-28, finding M4, alongside CLK-01 being bypassed directly in `auth.py` and `deps.py`).
+- **Options:** (a) a time zone hardcoded as a constant in `app/clock.py`; (b) an environment variable, `LIBRARY_TIME_ZONE`, read at each call, with a default; (c) leave it as a known limitation.
+- **Lead decided:** (a to close, but as a variable, not a constant), on 2026-09-29: environment variable `LIBRARY_TIME_ZONE`, default `Asia/Jerusalem` (the lead's own time zone, changeable later).
+- **Decision:** `app/clock.py` gains `real_now()`, the one remaining place that reads the system clock; it returns the time in the configured zone, with the zone info stripped (every stored moment is already hall-local, per CLK-05) and fractions of a second discarded (CLK-07). `auth.py` (token issue) and `deps.py` (token expiry) no longer call `datetime.now()` directly; both go through `real_now()` now, closing the CLK-01 gap the same review found. An unresolvable zone name raises a `RuntimeError` naming the setting and the likely fix (a missing `tzdata` install), rather than the process failing on the first request with a bare `ZoneInfoNotFoundError`.
+- **Consequence:** `tzdata` added to `requirements.txt`, needed for `zoneinfo` to find named zones on Windows and in slim Docker images; without it the application fails at first use of the clock, not at startup, so `pip install -r requirements.txt` must be re-run after pulling this change.
+- **Affects:** CLK-01, CLK-05, AUTH-08. Fills part of `docs/design.md` section 5.
+
+### DEC-64. Login timing side channel closed
+- **Context:** a QA Lead review (2026-09-28, finding L7) noted that `POST /auth/login` short-circuited on an unknown login (`user is None or not verify_password(...)`), so a request for a login that does not exist returns faster than a request for a real login with the wrong password: the PBKDF2 hashing in `verify_password` (200,000 iterations) is skipped entirely when there is no user to check against. A timing measurement could be used to find out which logins exist, ahead of guessing passwords.
+- **Decision:** `app/security.py` gains `DUMMY_HASH`, a fixed, valid-format hash with no real password behind it. `verify_password` is now called unconditionally, against the real user's hash or against `DUMMY_HASH` when the login is unknown, so the same PBKDF2 work runs either way.
+- **Reasoning:** the cheapest fix that closes the channel without touching the login flow's shape or its error message (AUTH-03 already gives one message for both cases).
+- **Verified:** a test measures the median response time over 15 requests for a wrong password against a real login and for an unknown login, and asserts they are within a factor of 10 of each other — wide enough not to flake, narrow enough that the original unconditional short-circuit (measured about the same wall-clock ratio as the PBKDF2 cost itself, well past 10x) still fails it.
+- **Affects:** AUTH-02, AUTH-03.
+
 ---
 
 ## 3. Where the lead changed course
@@ -567,6 +595,7 @@ These are the moments where the lead's decision differed from the AI's recommend
 - **DEC-42:** asked whether the individual clocks were taken into account, which made the AI show how they work in the chosen structure and led to the gap about the librarian's time.
 - **DEC-59:** chose direct database inserts for test data, against the API-created items that the test strategy suggests, so that a broken API cannot break unrelated tests.
 - **DEC-61:** declined a mechanical guard against duplicated test helpers that the AI had already written and verified.
+- **DEC-62:** chose to lock the reader's row as well as the item's, rather than build the partial unique index DEC-43 had always planned, once a review showed the index would only have covered one of the three gaps found.
 
 ---
 
@@ -595,13 +624,14 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - Tooling for UI tests.
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
-- Sections of `docs/design.md` still open: how moments of time are stored and the fixed time zone (CLK-05: the code stores times without a zone and takes them from the machine's clock, and no zone is configured), the fields of the request log (DEC-41: `main.py` has no logging layer yet), the minimal UI (DEC-18: not in the supplied files), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 has never met PostgreSQL), the traceability table.
-- Already decided in code but not yet written into `docs/design.md`, which is frozen: endpoints (DEC-49), response and error format (DEC-48, DEC-49), the librarian's time (DEC-55), concurrency (DEC-52). They are to be moved into the design document once the freeze is lifted for it.
-- Review by the lead of DEC-48 to DEC-57.
+- Sections of `docs/design.md` still open: the fields of the request log (DEC-41: `main.py` has no logging layer yet), the minimal UI (DEC-18: not in the supplied files), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 and DEC-62 has never met PostgreSQL), the traceability table.
+- Review by the lead of DEC-48 to DEC-57, DEC-62 to DEC-64.
 - The source of DEC-45 (see its entry).
+- `docs/test-strategy.md` describes a test-mode clock endpoint (DEC-58 amended this away), a script-built reader pool (DEC-59 amended this away), and "one concurrency test (GRM-10)" (now five: GRM-10, LOAN-13, GRM-06, LOAN-02, LOAN-12, per DEC-62); it needs its own unfreezing to catch up.
 
 ---
 
 ## 6. Change history
 
+- **v0.7 (2026-09-29):** DEC-62 to DEC-64 added, closing findings C3, M2 (partly, by amending DEC-52's own text), and M4 and L7 from the QA Lead review of 2026-09-28. DEC-43 and DEC-52 amended in place rather than only cross-referenced, so a reader of either entry sees the correction without following a link. "Not decided yet" brought in line with the code again: the design-document sections these three decisions fill are noted as still needing `docs/design.md` itself updated, and a new bullet flags that `docs/test-strategy.md` has fallen behind the same way `docs/design.md` had in v0.6. The lead lifted the documentation freeze for `docs/design.md` and `docs/test-strategy.md` in addition to this file, for this update (see their own change histories).
 - **v0.6 (2026-09-28):** DEC-45 to DEC-61 added; DEC-46 written from spec v1.4; the section "Not decided yet" brought in line with the code; this history added. The lead lifted the documentation freeze for this file only, for this update. No other document was changed.
