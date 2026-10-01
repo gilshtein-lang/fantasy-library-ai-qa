@@ -1,9 +1,10 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from jsonschema import validate
 
 from app.models import Loan
+from app.routers.catalog import COPIES_BY_KIND
 from app.rules.loan import HALL_CLOSING, HALL_OPENING, LEVEL_LIMITS, LOAN_TERM_DAYS
 
 from .conftest import (
@@ -21,17 +22,19 @@ from .conftest import (
     make_reader,
     return_loan,
     make_overdue_reader,
-    schema_for,
     start_session,
+    YEAR_BOUNDARY_BORROWED_ON,
+    YEAR_BOUNDARY_DUE_ON,
+    YEAR_BOUNDARY_LEVEL,
+    on_test_day,
+    rejection_asserter,
+    schema_getter,
 )
 
 
-def borrow_schema(status_code: int) -> dict:
-    return schema_for("/me/loans", "post", status_code)
-
-
-def return_schema(status_code: int) -> dict:
-    return schema_for("/me/loans/{loan_id}/return", "post", status_code)
+borrow_schema = schema_getter("/me/loans", "post")
+return_schema = schema_getter("/me/loans/{loan_id}/return", "post")
+assert_rejected = rejection_asserter("/me/loans", Loan)
 
 
 def assert_borrowed(response, db) -> dict:
@@ -40,11 +43,6 @@ def assert_borrowed(response, db) -> dict:
     validate(body, borrow_schema(201))
     assert "returned_at" not in body
     return body
-
-
-def assert_rejected(response, status_code: int, db, expected_fragment: str | None = None, *, existing_loans: int = 0) -> None:
-    assert_error_response(response, status_code, "/me/loans", "post", expected_fragment=expected_fragment)
-    assert db.query(Loan).count() == existing_loans  # the rejection created nothing
 
 
 # --- LOAN-01, LOAN-04, LOAN-05: happy path, due date per level ---------------
@@ -69,13 +67,13 @@ def test_borrow_sets_due_date_from_the_readers_level(client, db, level):  # LOAN
 @pytest.mark.parametrize(
     "borrowed_on, level, expected_due",
     [
-        pytest.param(date(2026, 12, 25), "archmage", date(2027, 1, 15), id="CC-31 year boundary"),
+        pytest.param(YEAR_BOUNDARY_BORROWED_ON, YEAR_BOUNDARY_LEVEL, YEAR_BOUNDARY_DUE_ON, id="CC-31 year boundary"),
         pytest.param(date(2028, 2, 25), "apprentice", date(2028, 3, 3), id="CC-32 leap day, leap year"),
         pytest.param(date(2027, 2, 25), "apprentice", date(2027, 3, 4), id="CC-32 leap day, non-leap year"),
     ],
 )
 def test_due_date_across_calendar_boundaries(client, db, borrowed_on, level, expected_due):  # CC-31, CC-32
-    reader = make_reader(db, level, datetime.combine(borrowed_on, time(11, 0, 0)))
+    reader = make_reader(db, level, datetime.combine(borrowed_on, WITHIN_HALL_HOURS.time()))
     book = make_book(db)
 
     response = borrow(client, reader, book.id)
@@ -94,6 +92,14 @@ def test_librarian_cannot_borrow_a_book(client, db):  # CC-44
     response = borrow(client, librarian, book.id)
 
     assert_rejected(response, 403, db, "readers")
+
+
+def test_librarian_rejected_even_for_a_nonexistent_book(client, db):  # DEC-51: role before item lookup
+    librarian = make_librarian(db, clock_time=WITHIN_HALL_HOURS)
+
+    response = borrow(client, librarian, NONEXISTENT_ITEM_ID)
+
+    assert_rejected(response, 403, db, "readers")  # not 404 (book): the role is checked first
 
 
 def test_librarian_cannot_return_a_book(client, db):
@@ -149,7 +155,7 @@ def test_overdue_reader_rejected_even_outside_hall_hours(client, db):
 
     response = borrow(client, overdue, make_book(db).id)
 
-    assert_rejected(response, 403, db, "overdue", existing_loans=1)  # not 409 (closed)
+    assert_rejected(response, 403, db, "overdue", existing=1)  # not 409 (closed)
 
 
 def test_overdue_reader_rejected_even_when_also_a_duplicate(client, db):
@@ -163,7 +169,7 @@ def test_overdue_reader_rejected_even_when_also_a_duplicate(client, db):
 
     response = borrow(client, reader, duplicated_book.id)
 
-    assert_rejected(response, 403, db, "overdue", existing_loans=2)  # not 409 (duplicate)
+    assert_rejected(response, 403, db, "overdue", existing=2)  # not 409 (duplicate)
 
 
 def test_overdue_reader_rejected_even_when_also_at_the_limit(client, db):
@@ -173,7 +179,7 @@ def test_overdue_reader_rejected_even_when_also_at_the_limit(client, db):
 
     response = borrow(client, reader, make_book(db).id)
 
-    assert_rejected(response, 403, db, "overdue", existing_loans=LEVEL_LIMITS["apprentice"])  # not 409 (limit)
+    assert_rejected(response, 403, db, "overdue", existing=LEVEL_LIMITS["apprentice"])  # not 409 (limit)
 
 
 def test_hours_rejected_even_when_also_a_duplicate(client, db):
@@ -185,7 +191,7 @@ def test_hours_rejected_even_when_also_a_duplicate(client, db):
 
     response = borrow(client, reader, book.id)
 
-    assert_rejected(response, 409, db, "closed", existing_loans=1)  # not 409 (duplicate)
+    assert_rejected(response, 409, db, "closed", existing=1)  # not 409 (duplicate)
 
 
 def test_hours_rejected_even_when_also_at_the_limit(client, db):
@@ -197,7 +203,7 @@ def test_hours_rejected_even_when_also_at_the_limit(client, db):
 
     response = borrow(client, reader, make_book(db).id)
 
-    assert_rejected(response, 409, db, "closed", existing_loans=LEVEL_LIMITS["apprentice"])  # not 409 (limit)
+    assert_rejected(response, 409, db, "closed", existing=LEVEL_LIMITS["apprentice"])  # not 409 (limit)
 
 
 def test_hours_rejected_even_when_no_copy_is_available(client, db):
@@ -210,7 +216,7 @@ def test_hours_rejected_even_when_no_copy_is_available(client, db):
 
     response = borrow(client, reader, book.id)
 
-    assert_rejected(response, 409, db, "closed", existing_loans=2)  # not 409 (no copy)
+    assert_rejected(response, 409, db, "closed", existing=2)  # not 409 (no copy)
 
 
 # --- LOAN-11: hall hours ------------------------------------------------------
@@ -219,10 +225,10 @@ def test_hours_rejected_even_when_no_copy_is_available(client, db):
 @pytest.mark.parametrize(
     "moment, accepted",
     [
-        pytest.param(datetime.combine(TEST_DAY, HALL_OPENING) - timedelta(seconds=1), False, id="one second before opening"),
-        pytest.param(datetime.combine(TEST_DAY, HALL_OPENING), True, id="opening"),
-        pytest.param(datetime.combine(TEST_DAY, HALL_CLOSING) - timedelta(seconds=1), True, id="one second before closing"),
-        pytest.param(datetime.combine(TEST_DAY, HALL_CLOSING), False, id="closing"),
+        pytest.param(on_test_day(HALL_OPENING) - timedelta(seconds=1), False, id="one second before opening"),
+        pytest.param(on_test_day(HALL_OPENING), True, id="opening"),
+        pytest.param(on_test_day(HALL_CLOSING) - timedelta(seconds=1), True, id="one second before closing"),
+        pytest.param(on_test_day(HALL_CLOSING), False, id="closing"),
     ],
 )
 def test_borrow_hall_hours_boundaries(client, db, moment, accepted):  # LOAN-11, CC-24 to CC-27
@@ -247,7 +253,7 @@ def test_borrow_rejected_when_reader_already_has_a_copy_of_the_book(client, db):
 
     response = borrow(client, reader, book.id)
 
-    assert_rejected(response, 409, db, "already have a copy", existing_loans=1)
+    assert_rejected(response, 409, db, "already have a copy", existing=1)
 
 
 def test_borrow_a_different_book_is_unaffected_by_an_existing_loan(client, db):
@@ -264,17 +270,15 @@ def test_borrow_a_different_book_is_unaffected_by_an_existing_loan(client, db):
 # --- LOAN-13: no copy available -----------------------------------------------
 
 
-def test_borrow_rejected_when_no_copy_is_available(client, db):  # book has 2 copies
+def test_borrow_rejected_when_no_copy_is_available(client, db):  # LOAN-13
+    copies = COPIES_BY_KIND["book"]
     book = make_book(db)
-    first_reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    second_reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    borrow(client, first_reader, book.id)
-    borrow(client, second_reader, book.id)
+    for _ in range(copies):  # every copy goes to a different reader
+        assert_borrowed(borrow(client, make_reader(db, "mage", WITHIN_HALL_HOURS), book.id), db)
 
-    third_reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    response = borrow(client, third_reader, book.id)
+    response = borrow(client, make_reader(db, "mage", WITHIN_HALL_HOURS), book.id)
 
-    assert_rejected(response, 409, db, "All copies", existing_loans=2)
+    assert_rejected(response, 409, db, "All copies", existing=copies)
 
 
 def test_borrow_succeeds_again_after_a_copy_is_returned(client, db):
@@ -315,7 +319,7 @@ def test_borrow_rejected_exactly_at_the_limit(client, db, level):
 
     response = borrow(client, reader, make_book(db).id)
 
-    assert_rejected(response, 409, db, f"limit of {limit}", existing_loans=limit)
+    assert_rejected(response, 409, db, f"limit of {limit}", existing=limit)
 
 
 def test_limit_recovers_after_returning_a_book(client, db):  # CC-23
@@ -364,7 +368,7 @@ def test_duplicate_is_reported_even_when_also_at_the_limit(client, db):
 
     response = borrow(client, apprentice, already_on_loan.id)  # both duplicate and at-limit are true
 
-    assert_rejected(response, 409, db, "already have a copy", existing_loans=2)
+    assert_rejected(response, 409, db, "already have a copy", existing=2)
 
 
 def test_limit_is_reported_even_when_no_copy_is_available(client, db):
@@ -378,7 +382,20 @@ def test_limit_is_reported_even_when_no_copy_is_available(client, db):
 
     response = borrow(client, apprentice, scarce_book.id)  # both at-limit and no-copy are true
 
-    assert_rejected(response, 409, db, "limit of 2", existing_loans=4)
+    assert_rejected(response, 409, db, "limit of 2", existing=4)
+
+
+def test_duplicate_is_reported_even_when_no_copy_is_available(client, db):  # LOAN-12 before LOAN-13
+    book = make_book(db)
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    other_holders = [make_reader(db, "mage", WITHIN_HALL_HOURS) for _ in range(COPIES_BY_KIND["book"] - 1)]
+    for holder in [reader, *other_holders]:
+        assert_borrowed(borrow(client, holder, book.id), db)  # every copy is on loan, one of them to `reader`
+
+    response = borrow(client, reader, book.id)  # both duplicate and no-copy are true
+
+    assert_rejected(response, 409, db, "already have a copy", existing=COPIES_BY_KIND["book"])
+    assert "All copies" not in response.json()["detail"]  # told about the duplicate, not about the stock
 
 
 # --- LOAN-06, LOAN-07: returning ----------------------------------------------

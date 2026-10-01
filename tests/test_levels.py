@@ -15,15 +15,14 @@ from .conftest import (
     make_librarian,
     make_reader,
     return_loan,
-    schema_for,
+    schema_getter,
     start_session,
 )
 
 LEVEL_PATH = "/readers/{reader_id}/level"
 
 
-def schema_of(status_code: int) -> dict:
-    return schema_for(LEVEL_PATH, "patch", status_code)
+schema_of = schema_getter(LEVEL_PATH, "patch")
 
 
 # --- LVL-05, LVL-06: the downgrade boundary (CC-38 to CC-41) ------------------

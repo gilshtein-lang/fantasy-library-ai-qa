@@ -17,6 +17,7 @@ from app.clock import TEST_MODE_ON_VALUE, TEST_MODE_VARIABLE  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Item, Loan, User  # noqa: E402
+from app.routers.catalog import COPIES_BY_KIND  # noqa: E402
 from app.security import hash_password  # noqa: E402
 
 
@@ -52,6 +53,19 @@ DEFAULT_PASSWORD = "test-password"
 # One arbitrary calendar day: no rule under test depends on which day it is.
 TEST_DAY = date(2026, 9, 24)
 
+
+def on_test_day(clock_time: time) -> datetime:
+    """A moment on the fixed test day: tests state hall-local time and never build it by hand."""
+    return datetime.combine(TEST_DAY, clock_time)
+
+
+def at(hour: int, minute: int = 0, second: int = 0) -> datetime:
+    return on_test_day(time(hour, minute, second))
+
+
+def iso(moment: datetime) -> str:
+    return moment.isoformat()
+
 # An item id guaranteed not to exist, since every test starts from empty tables.
 NONEXISTENT_ITEM_ID = 999999
 
@@ -66,8 +80,14 @@ NONEXISTENT_LOAN_ID = 999997
 # A moment safely inside hall hours (10:00-20:00) and inside the grimoire session
 # start window (10:00-17:00), shared so every test file picks the same one instead
 # of each re-deriving its own "any time that works" value.
-WITHIN_HALL_HOURS = datetime.combine(TEST_DAY, time(11, 0, 0))
-OUTSIDE_HALL_HOURS = datetime.combine(TEST_DAY, time(3, 0, 0))
+WITHIN_HALL_HOURS = on_test_day(time(11, 0, 0))
+OUTSIDE_HALL_HOURS = on_test_day(time(3, 0, 0))
+
+# The calendar-year boundary case of CC-31, stated once for every file that checks it.
+# Deliberate literals: they are a calendar fact (a loan crossing 31 December), not a spec parameter.
+YEAR_BOUNDARY_BORROWED_ON = date(2026, 12, 25)
+YEAR_BOUNDARY_LEVEL = "archmage"
+YEAR_BOUNDARY_DUE_ON = date(2027, 1, 15)
 
 # Fixed-offset zones with no daylight saving, 26 hours apart (UTC+14 and UTC-12): tests that
 # switch the library's time zone use these, so the expected difference never depends on the date.
@@ -117,14 +137,14 @@ def make_librarian(
 
 
 def make_grimoire(db) -> Item:
-    grimoire = Item(title=f"Grimoire {next(_unique)}", kind="grimoire", copies=1)
+    grimoire = Item(title=f"Grimoire {next(_unique)}", kind="grimoire", copies=COPIES_BY_KIND["grimoire"])
     db.add(grimoire)
     db.commit()
     return grimoire
 
 
 def make_book(db) -> Item:
-    book = Item(title=f"Book {next(_unique)}", kind="book", copies=2)
+    book = Item(title=f"Book {next(_unique)}", kind="book", copies=COPIES_BY_KIND["book"])
     db.add(book)
     db.commit()
     return book
@@ -275,6 +295,27 @@ def schema_for(path: str, method: str, status_code: int) -> dict:
     responses = CONTRACT["paths"][path][method]["responses"]
     schema = responses[str(status_code)]["content"]["application/json"]["schema"]
     return resolve_schema_ref(CONTRACT, schema)
+
+
+def schema_getter(path: str, method: str):
+    """`schema_getter("/me/loans", "post")(409)` is the response schema of that operation and status."""
+
+    def schema_of(status_code: int) -> dict:
+        return schema_for(path, method, status_code)
+
+    return schema_of
+
+
+def rejection_asserter(path: str, model, *, method: str = "post"):
+    """The rejection check of one creating endpoint: status code, contract-shaped body, the reason
+    in the message (LOAN-10), and - because a rejection must create nothing - the number of
+    stored `model` rows, which `existing` states (rows the test itself created beforehand)."""
+
+    def assert_rejected(response, status_code: int, db, expected_fragment: str | None = None, *, existing: int = 0) -> None:
+        assert_error_response(response, status_code, path, method, expected_fragment=expected_fragment)
+        assert db.query(model).count() == existing
+
+    return assert_rejected
 
 
 def assert_error_response(

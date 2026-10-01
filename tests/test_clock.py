@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from app.clock import now_for, real_now
 
-from .conftest import FAR_EAST_ZONE, FAR_WEST_ZONE, TEST_DAY, make_reader, use_time_zone
+from .conftest import FAR_EAST_ZONE, FAR_WEST_ZONE, make_reader, on_test_day, use_time_zone
 
 # Two reads of the real clock in one test are a few milliseconds apart; a whole
 # second of slack keeps these tests steady without hiding a whole-hour mistake.
@@ -35,7 +35,7 @@ def test_real_time_is_a_plain_moment_in_whole_seconds():  # CLK-07
 
 def test_a_reader_whose_clock_was_never_set_uses_the_real_time(db, monkeypatch):  # CLK-03
     use_time_zone(monkeypatch, FAR_EAST_ZONE)
-    fixed = datetime.combine(TEST_DAY, datetime.min.time()).replace(hour=11)
+    fixed = on_test_day(datetime.min.time()).replace(hour=11)
     unset_reader = make_reader(db, "mage")
     set_reader = make_reader(db, "mage", fixed)
 

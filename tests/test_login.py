@@ -5,11 +5,10 @@ from jsonschema import validate
 
 from app.models import Token
 
-from .conftest import make_reader, schema_for
+from .conftest import make_reader, schema_getter
 
 
-def schema_of(status_code: int) -> dict:
-    return schema_for("/auth/login", "post", status_code)
+schema_of = schema_getter("/auth/login", "post")
 
 
 # --- AUTH-03: login and wrong-password failures don't leak which is which -----

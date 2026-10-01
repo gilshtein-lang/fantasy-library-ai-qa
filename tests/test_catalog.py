@@ -21,6 +21,7 @@ from .conftest import (
     remove_item,
     return_loan,
     schema_for,
+    schema_getter,
     start_session,
 )
 
@@ -29,14 +30,13 @@ ITEM_PATH = "/items/{item_id}"
 STATUS_PATH = "/me/status"
 
 
-def schema_of(status_code: int) -> dict:
-    return schema_for(ITEMS_PATH, "post", status_code)
+schema_of = schema_getter(ITEMS_PATH, "post")
 
 
 @pytest.mark.parametrize(
     ("kind", "expected_copies"),
     [
-        ("book", 2),  # CAT-05
+        ("book", 2),  # CAT-05: literals on purpose, they check the app against the spec
         ("grimoire", 1),  # CAT-05
     ],
 )

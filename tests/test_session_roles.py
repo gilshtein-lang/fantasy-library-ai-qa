@@ -9,13 +9,12 @@ from .conftest import (
     make_grimoire,
     make_librarian,
     make_reader,
-    schema_for,
+    schema_getter,
     start_session,
 )
 
 
-def schema_of(status_code: int) -> dict:
-    return schema_for("/me/sessions", "post", status_code)
+schema_of = schema_getter("/me/sessions", "post")
 
 
 def assert_forbidden(response) -> None:

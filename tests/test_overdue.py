@@ -9,6 +9,9 @@ from .conftest import (
     OUTSIDE_HALL_HOURS,
     TEST_DAY,
     WITHIN_HALL_HOURS,
+    YEAR_BOUNDARY_BORROWED_ON,
+    YEAR_BOUNDARY_DUE_ON,
+    YEAR_BOUNDARY_LEVEL,
     age_loan_past_due,
     assert_error_response,
     borrow,
@@ -109,6 +112,19 @@ def test_block_checked_before_hall_hours_for_sessions(client, db):
 
     assert response.status_code == 403  # not 409 (hours)
     assert "overdue" in response.json()["detail"]
+
+
+def test_block_checked_before_the_readers_own_busy_session(client, db):  # OVD-05 before GRM-06
+    """Rule order: the overdue block is checked before the reader's own active session."""
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    assert start_session(client, reader, make_grimoire(db).id).status_code == 201  # now the reader is busy
+    make_overdue_loan(db, reader, days_past_due=1)  # and blocked as well
+
+    response = start_session(client, reader, make_grimoire(db).id)
+
+    assert_error_response(response, 403, "/me/sessions", "post", expected_fragment="overdue")  # not 409 (busy)
+    assert "active grimoire session" not in response.json()["detail"]
+    assert db.query(GrimoireSession).count() == 1  # the rejection created nothing
 
 
 def test_session_allowed_when_the_only_loan_is_due_today(client, db):  # CC-18 for sessions
@@ -252,11 +268,12 @@ def test_loan_becomes_overdue_at_the_first_second_after_the_due_date(client, db,
 
 
 def test_overdue_boundary_across_a_month_and_year_change(client, db):  # CC-31
-    reader = make_reader(db, "archmage", datetime(2026, 12, 25, 11, 0, 0))
-    borrow(client, reader, make_book(db).id)
+    reader = make_reader(db, YEAR_BOUNDARY_LEVEL, datetime.combine(YEAR_BOUNDARY_BORROWED_ON, WITHIN_HALL_HOURS.time()))
+    loan = borrow(client, reader, make_book(db).id).json()
+    assert loan["due_at"] == YEAR_BOUNDARY_DUE_ON.isoformat()  # the same calendar fact as in test_loans.py
 
-    assert_state(status_at(client, db, reader, datetime(2027, 1, 15, 23, 59, 59)), overdue=False)
-    assert_state(status_at(client, db, reader, datetime(2027, 1, 16, 0, 0, 0)), overdue=True)
+    assert_state(status_at(client, db, reader, last_second_of(YEAR_BOUNDARY_DUE_ON)), overdue=False)
+    assert_state(status_at(client, db, reader, first_second_of(YEAR_BOUNDARY_DUE_ON + timedelta(days=1))), overdue=True)
 
 
 def test_returning_on_the_last_second_of_the_due_date_never_blocks_the_reader(client, db):  # CC-37

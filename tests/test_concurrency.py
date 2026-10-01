@@ -116,10 +116,11 @@ def test_two_readers_racing_the_last_copy_of_a_book_exactly_one_wins(client, db,
     (tracked alongside GRM-10 as the same class of bug in the project notes)."""
     apprentice_a = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
     apprentice_b = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
-    book = make_book(db)  # 1 copy on loan below leaves exactly 1 copy free for the race
+    book = make_book(db)  # all copies but one go on loan below, leaving exactly 1 free for the race
 
-    already_on_loan_reader = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
-    borrow(client, already_on_loan_reader, book.id)  # book.copies (2) - 1 = 1 copy left
+    for _ in range(catalog_module.COPIES_BY_KIND["book"] - 1):
+        already_on_loan_reader = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+        borrow(client, already_on_loan_reader, book.id)
 
     # availability_rejection runs immediately after the free-copy-count read,
     # right before the insert (see app/routers/loans.py).
@@ -137,7 +138,7 @@ def test_two_readers_racing_the_last_copy_of_a_book_exactly_one_wins(client, db,
     assert statuses == [201, 409], (response_a.json(), response_b.json())
 
     stored = db.query(Loan).filter_by(item_id=book.id, returned_at=None).count()
-    assert stored == 2  # the one pre-existing loan, plus exactly one winner of the race
+    assert stored == catalog_module.COPIES_BY_KIND["book"]  # the copies already on loan, plus exactly one winner
 
 
 # --- One reader against themselves (C3) --------------------------------------
