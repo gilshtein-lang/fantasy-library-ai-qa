@@ -42,7 +42,7 @@ the requirements and architecture are; (3) a small, reviewable batch beats a lar
   the freeze is back. openapi.yaml is not a document: edit it freely with the code.
 - When a lift is given: touch only the named points; add a decision-log entry and a version
   line in each changed document; keep the file's line endings (the docs use CRLF, edit through
-  Python with newline="" and write \\r\\n); do not "fix" unrelated stale lines, report them.
+  Python with newline="" and write \r\n); do not "fix" unrelated stale lines, report them.
 - A change that needs a decision-log entry but has no lift yet: finish code and tests, then
   say exactly which files need the lift and what the entry would say. Do not write it anyway.
 - ai-context.md is not frozen. Update it after every batch that changes the state it describes
