@@ -63,6 +63,7 @@ def borrow_book(
     # LOAN-02, LOAN-12: two requests of the same reader, even for different books, must not
     # both pass the duplicate and limit checks below before either has inserted its loan.
     lock_reader(db, reader.id)
+    db.refresh(reader)  # a level change committed while this request waited must count (LVL-06)
 
     already_has_a_copy = (
         db.query(Loan)
@@ -85,7 +86,9 @@ def borrow_book(
 
     # LOAN-13: lock this book's row (a different book is untouched, so unrelated borrows still
     # proceed in parallel), making the availability check and the insert below atomic.
-    lock_item(db, item.id)
+    if not lock_item(db, item.id):
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Book not found")  # removed while this request waited (CAT-04)
 
     active_loans_for_item = db.query(Loan).filter(Loan.item_id == item.id, Loan.returned_at.is_(None)).count()
     available_copies = item.copies - active_loans_for_item
@@ -121,6 +124,10 @@ def return_book(
         raise HTTPException(status_code=403, detail="Only readers can return books")  # AUTH-05
     reader = current_user
 
+    # Two returns of the same loan at once: the second waits here, then finds it already
+    # returned (LOAN-07) instead of returning it a second time.
+    lock_reader(db, reader.id)
+
     # Scoped to this reader's own active loans: a loan that exists but belongs to someone
     # else, or is already returned, looks exactly like "not found" (LOAN-07, AUTH-06) --
     # this never reveals whether the id belongs to another reader.
@@ -130,6 +137,7 @@ def return_book(
         .first()
     )
     if loan is None:
+        db.rollback()
         raise HTTPException(status_code=404, detail="Loan not found")
 
     # LOAN-08: returning is allowed regardless of block state or hall hours.

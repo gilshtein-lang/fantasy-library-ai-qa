@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 from ..clock import now_for
 from ..db import get_db
 from ..deps import get_current_user
+from ..locks import lock_item
 from ..models import GrimoireSession, Item, Loan, User
 from ..rules.catalog import removal_rejection
 
@@ -69,8 +70,13 @@ def remove_item(
     if current_user.role != "librarian":
         raise HTTPException(status_code=403, detail="Only librarians can remove items from the catalog")  # CAT-04, AUTH-05
 
+    # Locked before anything is read: a borrow or session start for this item that is in flight
+    # finishes first, and one that arrives later finds the item gone (CAT-04).
+    lock_item(db, item_id)
+
     item = db.get(Item, item_id)
     if item is None:
+        db.rollback()
         raise HTTPException(status_code=404, detail="Item not found")
 
     # A librarian has no clock of their own (design.md section 5): real time, same as
@@ -86,6 +92,7 @@ def remove_item(
     )
     reason = removal_rejection(has_active_loan, has_active_session)
     if reason is not None:
+        db.rollback()
         raise HTTPException(status_code=409, detail=reason)
 
     db.delete(item)

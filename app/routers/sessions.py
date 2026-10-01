@@ -76,7 +76,9 @@ def start_session(
     # GRM-10: lock this grimoire's row (a different grimoire is untouched, so GRM-04's
     # per-grimoire limit still allows those in parallel, CC-14), making the busy check
     # and the insert below atomic.
-    lock_item(db, item.id)
+    if not lock_item(db, item.id):
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Grimoire not found")  # removed while this request waited (CAT-04)
 
     active = (
         db.query(GrimoireSession)
