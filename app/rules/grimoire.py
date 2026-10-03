@@ -1,9 +1,11 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, timedelta
+
+from .loan import HALL_CLOSING, HALL_OPENING
 
 SESSION_LENGTH = timedelta(hours=3)
 LEVELS_WITH_ACCESS = {"mage", "archmage"}
-OPENING = time(10, 0, 0)
-LATEST_START = time(17, 0, 0)  # closing 20:00:00 minus the session length
+OPENING = HALL_OPENING
+LATEST_START = (datetime.combine(date.min, HALL_CLOSING) - SESSION_LENGTH).time()  # closing minus the session length
 
 
 def session_end(start: datetime) -> datetime:
@@ -21,11 +23,12 @@ def hours_rejection(now: datetime) -> str | None:
     """GRM-03: the start window is 10:00:00 to 17:00:00 inclusive."""
     moment = now.time()
     if moment < OPENING:
-        return "The hall is closed: hall hours are 10:00 to 20:00"
+        return f"The hall is closed: hall hours are {OPENING:%H:%M} to {HALL_CLOSING:%H:%M}"
     if moment > LATEST_START:
         return (
-            "Too late to start: a session lasts 3 hours and cannot be interrupted or shortened, "
-            "so it must end before the hall closes at 20:00; the latest start is 17:00"
+            f"Too late to start: a session lasts {SESSION_LENGTH // timedelta(hours=1)} hours "
+            "and cannot be interrupted or shortened, "
+            f"so it must end before the hall closes at {HALL_CLOSING:%H:%M}; the latest start is {LATEST_START:%H:%M}"
         )
     return None
 

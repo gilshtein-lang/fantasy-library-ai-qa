@@ -6,7 +6,6 @@ from jsonschema import validate
 from app.main import app
 from app.models import GrimoireSession
 from app.rules.grimoire import LATEST_START, OPENING, SESSION_LENGTH
-from app.rules.loan import HALL_CLOSING
 
 from .conftest import (
     NONEXISTENT_ITEM_ID,
@@ -94,13 +93,13 @@ def test_start_session_levels_and_precedence(
 @pytest.mark.parametrize(
     "moment, rejection_fragments",
     [
-        pytest.param(on_test_day(OPENING) - timedelta(seconds=1), ("closed", OPENING.strftime("%H:%M")), id="CC-06 before opening"),
+        pytest.param(on_test_day(OPENING) - timedelta(seconds=1), ("closed",), id="CC-06 before opening"),
         pytest.param(on_test_day(OPENING), None, id="CC-07 opening"),
         pytest.param(on_test_day(LATEST_START), None, id="CC-08 latest start"),
         pytest.param(on_test_day(LATEST_START).replace(microsecond=900_000), None, id="CLK-07 microsecond before latest"),
         pytest.param(
             on_test_day(LATEST_START) + timedelta(seconds=1),
-            ("interrupted", "shortened", HALL_CLOSING.strftime("%H:%M"), LATEST_START.strftime("%H:%M")),
+            ("interrupted", "shortened"),  # GRM-03 asks for exactly this explanation; no clock times in the check
             id="CC-09 after latest start",
         ),
         pytest.param(

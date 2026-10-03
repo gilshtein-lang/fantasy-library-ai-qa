@@ -21,7 +21,7 @@ def hours_rejection(now: datetime) -> str | None:
     """LOAN-11: borrowing is only possible during hall hours, 10:00:00 up to (not including) 20:00:00."""
     moment = now.time()
     if moment < HALL_OPENING or moment >= HALL_CLOSING:
-        return "The hall is closed: hall hours are 10:00 to 20:00"
+        return f"The hall is closed: hall hours are {HALL_OPENING:%H:%M} to {HALL_CLOSING:%H:%M}"
     return None
 
 
