@@ -1,11 +1,9 @@
-"""AUTH-06: a reader can only act on their own account (CC-46, CC-47).
+"""Attempts to act on behalf of another reader (AUTH-06, CC-46, CC-47).
 
-The API has no field that names another reader, so the guarantee holds by construction
-(DEC-50). The older tests in test_request_validation.py send a reader_id that belongs to
-nobody, which cannot tell "rejected because the field is unknown" from "rejected because
-the reader does not exist". These tests name a REAL second reader, so what they prove is
-exactly the case in the critical-cases list: reader A tries to act for reader B, and B
-ends up untouched.
+A request sending someone else's reader_id in the body is rejected with 422,
+no records are created for either reader, and the item/grimoire remains fully free.
+A reader_id sent in query parameters is completely ignored.
+Every test names a REAL second reader, so "unknown field" cannot be mistaken for "unknown user".
 """
 
 import pytest
@@ -22,65 +20,65 @@ from .conftest import (
     start_session,
 )
 
-
-def test_borrowing_for_another_real_reader_is_rejected_and_creates_nothing(client, db):  # CC-46
-    acting = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    victim = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    book = make_book(db)
-    token = login(client, acting)
-
-    response = client.post(
-        "/me/loans",
-        json={"item_id": book.id, "reader_id": victim.id},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert_validation_error(response, "/me/loans", field="reader_id")
-    assert db.query(Loan).filter_by(reader_id=victim.id).count() == 0  # B has no new loan
-    assert db.query(Loan).count() == 0  # and it was not quietly booked to A either
+ENDPOINTS = [
+    ("loan", "CC-46", "/me/loans", make_book, Loan),
+    ("session", "CC-47", "/me/sessions", make_grimoire, GrimoireSession),
+]
 
 
-def test_starting_a_session_for_another_real_reader_is_rejected_and_the_grimoire_stays_free(client, db):  # CC-47
-    acting = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    victim = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    grimoire = make_grimoire(db)
-    token = login(client, acting)
-
-    response = client.post(
-        "/me/sessions",
-        json={"item_id": grimoire.id, "reader_id": victim.id},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert_validation_error(response, "/me/sessions", field="reader_id")
-    assert db.query(GrimoireSession).count() == 0
-    # "The grimoire stays free" is checked by using it: the victim can start their own session.
-    assert start_session(client, victim, grimoire.id).status_code == 201
+def _cases(variant: str):
+    return [
+        pytest.param(path, make_target, model, id=f"{name}-{variant} {cc}")
+        for name, cc, path, make_target, model in ENDPOINTS
+    ]
 
 
-@pytest.mark.parametrize(
-    "path, model, make_target",
-    [
-        pytest.param("/me/loans", Loan, make_book, id="loan"),
-        pytest.param("/me/sessions", GrimoireSession, make_grimoire, id="session"),
-    ],
-)
-def test_reader_id_in_the_query_string_never_redirects_the_action_to_another_reader(
-    client, db, path, model, make_target
-):  # CC-46, CC-47 (the other place a caller could try to name someone)
-    """The body is closed to unknown fields, the query string is not. Whatever the response,
-    nothing may ever be created for the reader named there."""
+@pytest.mark.parametrize("path, make_target, model", _cases("body"))
+def test_acting_for_another_reader_in_body_is_rejected(client, db, path, make_target, model):  # AUTH-06, CC-46, CC-47
     acting = make_reader(db, "mage", WITHIN_HALL_HOURS)
     victim = make_reader(db, "mage", WITHIN_HALL_HOURS)
     target = make_target(db)
-    token = login(client, acting)
+
+    response = client.post(
+        path,
+        json={"item_id": target.id, "reader_id": victim.id},
+        headers={"Authorization": f"Bearer {login(client, acting)}"},
+    )
+
+    assert_validation_error(response, path, "post", field="reader_id")
+    assert db.query(model).count() == 0  # not quietly booked to the acting reader either
+    assert db.query(model).filter(model.reader_id.in_([acting.id, victim.id])).count() == 0
+
+
+def test_grimoire_remains_free_for_victim_after_failed_impersonation(client, db):  # AUTH-06, CC-47
+    """After the rejected impersonation the victim can start a session on that grimoire:
+    "stays free" is checked by using it, and it proves the scenario itself works."""
+    acting = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    victim = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    grimoire = make_grimoire(db)
+
+    refused = client.post(
+        "/me/sessions",
+        json={"item_id": grimoire.id, "reader_id": victim.id},
+        headers={"Authorization": f"Bearer {login(client, acting)}"},
+    )
+
+    assert_validation_error(refused, "/me/sessions", "post", field="reader_id")  # refused for the reason under test
+    assert start_session(client, victim, grimoire.id).status_code == 201
+
+
+@pytest.mark.parametrize("path, make_target, model", _cases("query"))
+def test_reader_id_in_query_string_is_ignored(client, db, path, make_target, model):  # AUTH-06, CC-46, CC-47
+    acting = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    victim = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    target = make_target(db)
 
     client.post(
         path,
         params={"reader_id": victim.id},
         json={"item_id": target.id},
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {login(client, acting)}"},
     )
 
     assert db.query(model).filter_by(reader_id=victim.id).count() == 0
-    assert {row.reader_id for row in db.query(model).all()} <= {acting.id}
+    assert db.query(model).filter_by(reader_id=acting.id).count() == 1  # the request went through, for the acting reader

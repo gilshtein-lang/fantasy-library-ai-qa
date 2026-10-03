@@ -1,3 +1,12 @@
+"""Request validation: every malformed request is refused with a contract-shaped 422.
+
+`field=` makes each test prove which field the refusal points at, so it cannot pass for an
+unrelated reason. AUTH-06 here is the construction guarantee (the request has no field that names
+another reader); the checks against a REAL second reader are in test_acting_for_others.py.
+"""
+
+import pytest
+
 from app.models import GrimoireSession, Loan
 
 from .conftest import (
@@ -11,128 +20,90 @@ from .conftest import (
 )
 
 
-# --- /auth/login ---------------------------------------------------------------
+# --- 1. /auth/login VALIDATION --------------------------------------------------
+
+@pytest.mark.parametrize(
+    "payload, field",
+    [
+        ({"login": "someone"}, "password"),  # Missing password
+        ({"login": "someone", "password": "pw", "remember_me": True}, "remember_me"),  # Unknown field
+    ],
+)
+def test_login_request_validation(client, payload, field):
+    response = client.post("/auth/login", json=payload)
+
+    assert_validation_error(response, "/auth/login", field=field)
 
 
-def test_login_without_password_is_rejected(client, db):
-    response = client.post("/auth/login", json={"login": "someone"})
+# --- 2. /me/sessions VALIDATION (AUTH-06) --------------------------------------
 
-    assert_validation_error(response, "/auth/login")
-
-
-def test_login_with_an_unknown_field_is_rejected(client, db):
-    response = client.post("/auth/login", json={"login": "someone", "password": "pw", "remember_me": True})
-
-    assert_validation_error(response, "/auth/login")
-
-
-# --- /me/sessions ----------------------------------------------------------
-
-
-def test_start_session_without_item_id_is_rejected(client, db):
+@pytest.mark.parametrize(
+    "payload_factory, field",
+    [
+        (lambda db: {}, "item_id"),  # Missing item_id
+        (lambda db: {"item_id": 0}, "item_id"),  # item_id below minimum
+        (lambda db: {"item_id": make_grimoire(db).id, "reader_id": NONEXISTENT_USER_ID}, "reader_id"),  # AUTH-06
+    ],
+)
+def test_start_session_request_validation(client, db, payload_factory, field):
     reader = make_reader(db)
-    token = login(client, reader)
-
-    response = client.post("/me/sessions", json={}, headers={"Authorization": f"Bearer {token}"})
-
-    assert_validation_error(response, "/me/sessions")
-
-
-def test_start_session_with_item_id_below_minimum_is_rejected(client, db):
-    reader = make_reader(db)
-    token = login(client, reader)
-
-    response = client.post("/me/sessions", json={"item_id": 0}, headers={"Authorization": f"Bearer {token}"})
-
-    assert_validation_error(response, "/me/sessions")
-
-
-def test_reader_id_in_session_request_body_is_rejected(client, db):  # AUTH-06
-    """
-    AUTH-06 (a reader can only act on their own account) holds by construction:
-    the request has no field to name a different reader at all. This proves the
-    guarantee actually holds, rather than just trusting the code comment that says so.
-    """
-    reader = make_reader(db)
-    grimoire = make_grimoire(db)
     token = login(client, reader)
 
     response = client.post(
         "/me/sessions",
-        json={"item_id": grimoire.id, "reader_id": NONEXISTENT_USER_ID},
+        json=payload_factory(db),
         headers={"Authorization": f"Bearer {token}"},
     )
 
-    assert_validation_error(response, "/me/sessions")
+    assert_validation_error(response, "/me/sessions", field=field)
     assert db.query(GrimoireSession).count() == 0
 
 
-# --- /me/loans ---------------------------------------------------------------
+# --- 3. /me/loans VALIDATION (AUTH-06, CC-46) ----------------------------------
 
-
-def test_borrow_without_item_id_is_rejected(client, db):
+@pytest.mark.parametrize(
+    "payload_factory, field",
+    [
+        (lambda db: {}, "item_id"),  # Missing item_id
+        (lambda db: {"item_id": 0}, "item_id"),  # item_id below minimum
+        (lambda db: {"item_id": make_book(db).id, "reader_id": NONEXISTENT_USER_ID}, "reader_id"),  # AUTH-06, CC-46
+    ],
+)
+def test_borrow_request_validation(client, db, payload_factory, field):
     reader = make_reader(db)
-    token = login(client, reader)
-
-    response = client.post("/me/loans", json={}, headers={"Authorization": f"Bearer {token}"})
-
-    assert_validation_error(response, "/me/loans")
-
-
-def test_borrow_with_item_id_below_minimum_is_rejected(client, db):
-    reader = make_reader(db)
-    token = login(client, reader)
-
-    response = client.post("/me/loans", json={"item_id": 0}, headers={"Authorization": f"Bearer {token}"})
-
-    assert_validation_error(response, "/me/loans")
-
-
-def test_reader_id_in_loan_request_body_is_rejected(client, db):  # AUTH-06, CC-46
-    """Same guarantee as test_reader_id_in_session_request_body_is_rejected, for /me/loans:
-    a reader cannot borrow a book on behalf of another reader, because there is no field
-    in the request for that at all."""
-    reader = make_reader(db)
-    book = make_book(db)
     token = login(client, reader)
 
     response = client.post(
         "/me/loans",
-        json={"item_id": book.id, "reader_id": NONEXISTENT_USER_ID},
+        json=payload_factory(db),
         headers={"Authorization": f"Bearer {token}"},
     )
 
-    assert_validation_error(response, "/me/loans")
+    assert_validation_error(response, "/me/loans", field=field)
     assert db.query(Loan).count() == 0
 
 
-# --- /readers/{reader_id}/level ------------------------------------------------
+# --- 4. /readers/{reader_id}/level VALIDATION (LVL-01, LVL-02) -----------------
 
-
-def test_change_level_without_level_field_is_rejected(client, db):  # LVL-02: level can't be unset
-    librarian = make_librarian(db)
-    reader = make_reader(db)
-    token = login(client, librarian)
-
-    response = client.patch(
-        f"/readers/{reader.id}/level", json={}, headers={"Authorization": f"Bearer {token}"}
-    )
-
-    assert_validation_error(response, "/readers/{reader_id}/level", method="patch")
-
-
-def test_change_level_with_an_unknown_value_is_rejected(client, db):  # LVL-01: exactly three levels
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},  # LVL-02: Missing level
+        {"level": "wizard"},  # LVL-01: Unknown level
+    ],
+)
+def test_change_level_request_validation(client, db, payload):
     librarian = make_librarian(db)
     reader = make_reader(db)
     token = login(client, librarian)
 
     response = client.patch(
         f"/readers/{reader.id}/level",
-        json={"level": "wizard"},
+        json=payload,
         headers={"Authorization": f"Bearer {token}"},
     )
 
-    assert_validation_error(response, "/readers/{reader_id}/level", method="patch")
+    assert_validation_error(response, "/readers/{reader_id}/level", method="patch", field="level")
 
 
 def test_change_level_with_reader_id_below_minimum_is_rejected(client, db):
@@ -140,50 +111,35 @@ def test_change_level_with_reader_id_below_minimum_is_rejected(client, db):
     token = login(client, librarian)
 
     response = client.patch(
-        "/readers/0/level", json={"level": "mage"}, headers={"Authorization": f"Bearer {token}"}
+        "/readers/0/level",
+        json={"level": "mage"},
+        headers={"Authorization": f"Bearer {token}"},
     )
 
-    assert_validation_error(response, "/readers/{reader_id}/level", method="patch")
+    assert_validation_error(response, "/readers/{reader_id}/level", method="patch", field="reader_id")
 
 
-# --- /items ---------------------------------------------------------------------
+# --- 5. /items VALIDATION (CAT-01) ---------------------------------------------
 
-
-def test_add_item_with_an_unknown_kind_is_rejected(client, db):  # CAT-01: an item is a book or a grimoire
+@pytest.mark.parametrize(
+    "method, path_format, payload, field",
+    [
+        ("post", "/items", {"title": "Mystery", "kind": "scroll"}, "kind"),  # CAT-01: Invalid kind
+        ("post", "/items", {"kind": "book"}, "title"),  # Missing title
+        ("post", "/items", {"title": "", "kind": "book"}, "title"),  # Empty title
+        ("delete", "/items/0", None, "item_id"),  # item_id below minimum
+    ],
+)
+def test_items_endpoint_validation(client, db, method, path_format, payload, field):
     librarian = make_librarian(db)
     token = login(client, librarian)
+    headers = {"Authorization": f"Bearer {token}"}
 
-    response = client.post(
-        "/items", json={"title": "Mystery", "kind": "scroll"}, headers={"Authorization": f"Bearer {token}"}
-    )
+    if method == "post":
+        response = client.post(path_format, json=payload, headers=headers)
+        schema_path = path_format
+    else:
+        response = client.delete(path_format, headers=headers)
+        schema_path = "/items/{item_id}"
 
-    assert_validation_error(response, "/items")
-
-
-def test_add_item_without_a_title_is_rejected(client, db):
-    librarian = make_librarian(db)
-    token = login(client, librarian)
-
-    response = client.post("/items", json={"kind": "book"}, headers={"Authorization": f"Bearer {token}"})
-
-    assert_validation_error(response, "/items")
-
-
-def test_add_item_with_an_empty_title_is_rejected(client, db):
-    librarian = make_librarian(db)
-    token = login(client, librarian)
-
-    response = client.post(
-        "/items", json={"title": "", "kind": "book"}, headers={"Authorization": f"Bearer {token}"}
-    )
-
-    assert_validation_error(response, "/items")
-
-
-def test_remove_item_with_item_id_below_minimum_is_rejected(client, db):
-    librarian = make_librarian(db)
-    token = login(client, librarian)
-
-    response = client.delete("/items/0", headers={"Authorization": f"Bearer {token}"})
-
-    assert_validation_error(response, "/items/{item_id}", method="delete")
+    assert_validation_error(response, schema_path, method=method, field=field)

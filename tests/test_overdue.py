@@ -20,14 +20,14 @@ from .conftest import (
     make_reader,
     my_status,
     return_loan,
+    set_clock,
     start_session,
     status_at,
 )
 
 
 def make_overdue_loan(db, reader, *, days_past_due: int) -> Loan:
-    """Insert an already-overdue loan directly, for setups where the reader's clock
-    is outside hall hours and can't go through POST /me/loans to create one first."""
+    """Insert an already-overdue loan directly for outside-hours setups."""
     loan = Loan(
         reader_id=reader.id,
         item_id=make_book(db).id,
@@ -38,209 +38,6 @@ def make_overdue_loan(db, reader, *, days_past_due: int) -> Loan:
     db.add(loan)
     db.commit()
     return loan
-
-
-# --- OVD-01, OVD-02, OVD-03: the due-date boundary ----------------------------
-
-
-def test_loan_not_overdue_on_its_due_date(client, db):  # CC-34
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=0)  # due today, not yet overdue
-
-    response = borrow(client, reader, make_book(db).id)  # blocked only if overdue
-
-    assert response.status_code == 201
-
-
-def test_loan_overdue_the_day_after_its_due_date(client, db):
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=1)  # due yesterday: overdue since 00:00:00 today
-
-    response = borrow(client, reader, make_book(db).id)
-
-    assert response.status_code == 403
-
-
-# --- OVD-04: a reader with an overdue loan cannot borrow ---------------------
-
-
-def test_reader_with_overdue_loan_cannot_borrow(client, db):  # CC-33
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=1)
-
-    response = borrow(client, reader, make_book(db).id)
-
-    assert_error_response(response, 403, "/me/loans", "post", expected_fragment="overdue")
-    assert db.query(Loan).count() == 1  # nothing new was created
-
-
-def test_block_checked_before_hall_hours_for_borrow(client, db):
-    """Rule order: the overdue block is checked before hall hours."""
-    reader = make_reader(db, "mage", OUTSIDE_HALL_HOURS)
-    make_overdue_loan(db, reader, days_past_due=1)
-
-    response = borrow(client, reader, make_book(db).id)
-
-    assert response.status_code == 403  # not 409 (hours), even though hours would also reject
-    assert "overdue" in response.json()["detail"]
-
-
-# --- OVD-05, GRM-07: a reader with an overdue loan cannot start a session ----
-
-
-def test_reader_with_overdue_loan_cannot_start_a_grimoire_session(client, db):  # CC-16
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=1)
-    grimoire = make_grimoire(db)
-
-    response = start_session(client, reader, grimoire.id)
-
-    assert_error_response(response, 403, "/me/sessions", "post", expected_fragment="overdue")
-
-
-def test_block_checked_before_hall_hours_for_sessions(client, db):
-    """Rule order: the overdue block is checked before hall hours (mirrors GRM-01's ordering)."""
-    reader = make_reader(db, "mage", OUTSIDE_HALL_HOURS)
-    make_overdue_loan(db, reader, days_past_due=1)
-    grimoire = make_grimoire(db)
-
-    response = start_session(client, reader, grimoire.id)
-
-    assert response.status_code == 403  # not 409 (hours)
-    assert "overdue" in response.json()["detail"]
-
-
-def test_block_checked_before_the_readers_own_busy_session(client, db):  # OVD-05 before GRM-06
-    """Rule order: the overdue block is checked before the reader's own active session."""
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    assert start_session(client, reader, make_grimoire(db).id).status_code == 201  # now the reader is busy
-    make_overdue_loan(db, reader, days_past_due=1)  # and blocked as well
-
-    response = start_session(client, reader, make_grimoire(db).id)
-
-    assert_error_response(response, 403, "/me/sessions", "post", expected_fragment="overdue")  # not 409 (busy)
-    assert "active grimoire session" not in response.json()["detail"]
-    assert db.query(GrimoireSession).count() == 1  # the rejection created nothing
-
-
-def test_session_allowed_when_the_only_loan_is_due_today(client, db):  # CC-18 for sessions
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=0)  # due today: not overdue yet
-    grimoire = make_grimoire(db)
-
-    response = start_session(client, reader, grimoire.id)
-
-    assert response.status_code == 201
-
-
-def test_session_allowed_after_returning_the_overdue_loan(client, db):  # CC-17
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=1)
-    grimoire = make_grimoire(db)
-    blocked = start_session(client, reader, grimoire.id)
-    assert blocked.status_code == 403
-
-    return_loan(client, reader, loan["loan_id"])
-    response = start_session(client, reader, grimoire.id)
-
-    assert response.status_code == 201
-
-
-def test_level_rejected_even_when_reader_is_also_blocked(client, db):
-    """Rule order: level (GRM-01) is checked before the overdue block (GRM-07/OVD-05)."""
-    apprentice = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
-    loan = borrow(client, apprentice, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=1)  # apprentice now blocked
-    grimoire = make_grimoire(db)
-
-    response = start_session(client, apprentice, grimoire.id)
-
-    assert response.status_code == 403
-    assert "Mage" in response.json()["detail"]  # the level message, not the overdue one
-
-
-# --- OVD-06: an active session is never interrupted by becoming overdue -----
-
-
-def test_becoming_overdue_does_not_touch_an_already_active_session(client, db):
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    grimoire = make_grimoire(db)
-    session = start_session(client, reader, grimoire.id).json()
-
-    loan = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, loan["loan_id"], days_past_due=1)  # reader becomes overdue/blocked
-
-    stored = db.query(GrimoireSession).filter_by(id=session["session_id"]).one()
-    assert stored.ends_at.isoformat() == session["ends_at"]  # unchanged: not cut short or cancelled
-    status = my_status(client, reader).json()
-    assert status["blocked"] is True  # the reader is overdue (OVD-04)...
-    assert status["active_session"]["session_id"] == session["session_id"]  # ...but the session still shows
-
-
-# --- OVD-07: the block is lifted only once every overdue loan is returned ---
-
-
-def test_block_lifted_after_returning_the_only_overdue_loan(client, db):
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    overdue = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, overdue["loan_id"], days_past_due=1)
-    blocked = borrow(client, reader, make_book(db).id)
-    assert blocked.status_code == 403
-
-    return_loan(client, reader, overdue["loan_id"])
-    response = borrow(client, reader, make_book(db).id)
-
-    assert response.status_code == 201
-
-
-def test_block_persists_after_returning_one_of_two_overdue_loans(client, db):  # CC-35
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    first_overdue = borrow(client, reader, make_book(db).id).json()
-    second_overdue = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, first_overdue["loan_id"], days_past_due=1)
-    age_loan_past_due(db, second_overdue["loan_id"], days_past_due=1)
-
-    return_loan(client, reader, first_overdue["loan_id"])  # one overdue loan remains
-    response = borrow(client, reader, make_book(db).id)
-
-    assert response.status_code == 403
-
-
-def test_block_lifted_after_returning_both_of_two_overdue_loans(client, db):  # CC-35 -> CC-36
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    first_overdue = borrow(client, reader, make_book(db).id).json()
-    second_overdue = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, first_overdue["loan_id"], days_past_due=1)
-    age_loan_past_due(db, second_overdue["loan_id"], days_past_due=1)
-    return_loan(client, reader, first_overdue["loan_id"])
-    still_blocked = borrow(client, reader, make_book(db).id)
-    assert still_blocked.status_code == 403  # CC-35: one overdue loan remains
-
-    return_loan(client, reader, second_overdue["loan_id"])
-    response = borrow(client, reader, make_book(db).id)
-
-    assert response.status_code == 201  # CC-36: both overdue loans are now returned
-
-
-def test_returning_an_overdue_loan_is_itself_unrestricted(client, db):  # LOAN-08 + OVD-04 interplay
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    overdue = borrow(client, reader, make_book(db).id).json()
-    age_loan_past_due(db, overdue["loan_id"], days_past_due=1)
-
-    response = return_loan(client, reader, overdue["loan_id"])  # returning while blocked must still work
-
-    assert response.status_code == 200
-
-
-# --- OVD-01, OVD-02, OVD-03: the overdue boundary, second by second ----------
-# Every test here borrows through the API and then moves only the reader's clock,
-# so the whole chain (borrow -> due date -> status) is checked, not a back-dated row.
 
 
 def last_second_of(day) -> datetime:
@@ -256,45 +53,185 @@ def assert_state(status: dict, *, overdue: bool) -> None:
     assert [entry["overdue"] for entry in status["open_loans"]] == [overdue]
 
 
-@pytest.mark.parametrize("level", ["apprentice", "mage", "archmage"])
-def test_loan_becomes_overdue_at_the_first_second_after_the_due_date(client, db, level):  # CC-28, CC-29, CC-30
-    reader = make_reader(db, level, WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    due = TEST_DAY + timedelta(days=LOAN_TERM_DAYS[level])
-    assert loan["due_at"] == due.isoformat()
+# --- 1. OVERDUE PRECEDENCE & ERROR ORDERING MATRIX ----------------------------
 
-    assert_state(status_at(client, db, reader, last_second_of(due)), overdue=False)
-    assert_state(status_at(client, db, reader, first_second_of(due + timedelta(days=1))), overdue=True)
+@pytest.mark.parametrize(
+    "action_type, setup_case, expected_status, expected_path, expected_fragment, prohibited_fragment",
+    [
+        ("borrow", "outside_hours", 403, "/me/loans", "overdue", "closed"),
+        ("session", "outside_hours", 403, "/me/sessions", "overdue", "closed"),
+        ("session", "busy_session", 403, "/me/sessions", "overdue", "active grimoire session"),
+        ("session", "apprentice_level", 403, "/me/sessions", "Mage", "overdue"),
+    ],
+)
+def test_overdue_precedence_rules(
+    client, db, action_type, setup_case, expected_status, expected_path, expected_fragment, prohibited_fragment
+):  # OVD-05, GRM-01, GRM-06, GRM-07, DEC-51
+    if setup_case == "outside_hours":
+        reader = make_reader(db, "mage", OUTSIDE_HALL_HOURS)
+        make_overdue_loan(db, reader, days_past_due=1)
+    elif setup_case == "busy_session":
+        reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+        assert start_session(client, reader, make_grimoire(db).id).status_code == 201
+        make_overdue_loan(db, reader, days_past_due=1)
+    elif setup_case == "apprentice_level":
+        reader = make_reader(db, "apprentice", WITHIN_HALL_HOURS)
+        loan = borrow(client, reader, make_book(db).id).json()
+        age_loan_past_due(db, loan["loan_id"], days_past_due=1)
+
+    target_item_id = make_grimoire(db).id if action_type == "session" else make_book(db).id
+    loans_before, sessions_before = db.query(Loan).count(), db.query(GrimoireSession).count()
+    response = start_session(client, reader, target_item_id) if action_type == "session" else borrow(client, reader, target_item_id)
+
+    assert_error_response(response, expected_status, expected_path, "post", expected_fragment=expected_fragment)
+    if prohibited_fragment:
+        assert prohibited_fragment not in response.json()["detail"]
+    assert db.query(Loan).count() == loans_before  # the refusal created nothing
+    assert db.query(GrimoireSession).count() == sessions_before
 
 
-def test_overdue_boundary_across_a_month_and_year_change(client, db):  # CC-31
-    reader = make_reader(db, YEAR_BOUNDARY_LEVEL, datetime.combine(YEAR_BOUNDARY_BORROWED_ON, WITHIN_HALL_HOURS.time()))
-    loan = borrow(client, reader, make_book(db).id).json()
-    assert loan["due_at"] == YEAR_BOUNDARY_DUE_ON.isoformat()  # the same calendar fact as in test_loans.py
+# --- 2. BORROW & SESSION ALLOWED / BLOCKED MATRIX -----------------------------
 
-    assert_state(status_at(client, db, reader, last_second_of(YEAR_BOUNDARY_DUE_ON)), overdue=False)
-    assert_state(status_at(client, db, reader, first_second_of(YEAR_BOUNDARY_DUE_ON + timedelta(days=1))), overdue=True)
-
-
-def test_returning_on_the_last_second_of_the_due_date_never_blocks_the_reader(client, db):  # CC-37
+@pytest.mark.parametrize(
+    "action_type, days_past_due, expected_status",
+    [
+        ("borrow", 0, 201),
+        ("borrow", 1, 403),
+        ("session", 0, 201),
+        ("session", 1, 403),
+    ],
+)
+def test_actions_blocked_by_due_date_boundary(
+    client, db, action_type, days_past_due, expected_status
+):  # OVD-01, OVD-02, OVD-04, OVD-05, CC-16, CC-18, CC-33, CC-34
     reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
     loan = borrow(client, reader, make_book(db).id).json()
-    last_second = last_second_of(TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"]))
-    assert_state(status_at(client, db, reader, last_second), overdue=False)
+    age_loan_past_due(db, loan["loan_id"], days_past_due=days_past_due)
+
+    if action_type == "borrow":
+        response = borrow(client, reader, make_book(db).id)
+        if expected_status == 403:
+            assert_error_response(response, 403, "/me/loans", "post", expected_fragment="overdue")
+            assert db.query(Loan).count() == 1
+    else:
+        response = start_session(client, reader, make_grimoire(db).id)
+        if expected_status == 403:
+            assert_error_response(response, 403, "/me/sessions", "post", expected_fragment="overdue")
+
+    assert response.status_code == expected_status
+
+
+# --- 3. OVERDUE LIFECYCLE & MULTI-LOAN RECOVERY -------------------------------
+
+def test_overdue_block_lifecycle_and_multi_loan_return(client, db):  # OVD-07, LOAN-08, CC-17, CC-35, CC-36
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+
+    # 1. Blocked reader can still return overdue loan (LOAN-08 + OVD-04)
+    ovd1 = borrow(client, reader, make_book(db).id).json()
+    age_loan_past_due(db, ovd1["loan_id"], days_past_due=1)
+    assert borrow(client, reader, make_book(db).id).status_code == 403  # blocked until the loan is returned (OVD-07)
+    assert return_loan(client, reader, ovd1["loan_id"]).status_code == 200
+    assert borrow(client, reader, make_book(db).id).status_code == 201
+
+    # 2. Return loan lifts session block (CC-17)
+    ovd_session = borrow(client, reader, make_book(db).id).json()
+    age_loan_past_due(db, ovd_session["loan_id"], days_past_due=1)
+    grimoire = make_grimoire(db)
+    assert start_session(client, reader, grimoire.id).status_code == 403
+    return_loan(client, reader, ovd_session["loan_id"])
+    assert start_session(client, reader, grimoire.id).status_code == 201  # the refused attempt left it free
+
+    # 3. Partial return leaves block active; full return lifts it (CC-35 -> CC-36)
+    l1 = borrow(client, reader, make_book(db).id).json()
+    l2 = borrow(client, reader, make_book(db).id).json()
+    age_loan_past_due(db, l1["loan_id"], days_past_due=1)
+    age_loan_past_due(db, l2["loan_id"], days_past_due=1)
+
+    return_loan(client, reader, l1["loan_id"])
+    assert borrow(client, reader, make_book(db).id).status_code == 403  # CC-35
+
+    return_loan(client, reader, l2["loan_id"])
+    assert borrow(client, reader, make_book(db).id).status_code == 201  # CC-36
+
+
+# --- 4. ACTIVE SESSION NON-INTERRUPTION (OVD-06) -----------------------------
+
+def test_becoming_overdue_does_not_touch_an_already_active_session(client, db):
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    session = start_session(client, reader, make_grimoire(db).id).json()
+
+    loan = borrow(client, reader, make_book(db).id).json()
+    age_loan_past_due(db, loan["loan_id"], days_past_due=1)
+
+    stored = db.query(GrimoireSession).filter_by(id=session["session_id"]).one()
+    assert stored.ends_at.isoformat() == session["ends_at"]
+    status = my_status(client, reader).json()
+    assert status["blocked"] is True
+    assert status["active_session"]["session_id"] == session["session_id"]
+
+
+# --- 4b. THE BLOCK FOLLOWS THE ACTING READER'S OWN CLOCK (CLK-06) -------------
+
+def test_overdue_block_follows_the_acting_readers_own_clock_not_another_readers(client, db):  # CLK-06, OVD-05
+    """Two readers with identical loans and different clocks: the one whose own clock is past the
+    due date is blocked, the other, on the due date itself, is not. The readers are set up in the
+    two possible orders in one test, so neither "the first reader's clock" nor "the last reader's
+    clock" nor the real time can give both answers."""
+    due = TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"])
+    hall_time = WITHIN_HALL_HOURS.time()
+    late_reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    punctual_reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    for reader in (late_reader, punctual_reader):
+        assert borrow(client, reader, make_book(db).id).json()["due_at"] == due.isoformat()
+    set_clock(db, late_reader, datetime.combine(due + timedelta(days=1), hall_time))
+    set_clock(db, punctual_reader, datetime.combine(due, hall_time))
+
+    blocked = start_session(client, late_reader, make_grimoire(db).id)
+    allowed = start_session(client, punctual_reader, make_grimoire(db).id)
+
+    assert_error_response(blocked, 403, "/me/sessions", "post", expected_fragment="overdue")
+    assert allowed.status_code == 201, allowed.json()
+    assert db.query(GrimoireSession).count() == 1  # only the punctual reader's session exists
+
+
+# --- 5. SECOND-BY-SECOND OVERDUE BOUNDARY MATRIX -----------------------------
+
+@pytest.mark.parametrize(
+    "level, borrowed_on, due_date",
+    [
+        ("apprentice", TEST_DAY, TEST_DAY + timedelta(days=LOAN_TERM_DAYS["apprentice"])),
+        ("mage", TEST_DAY, TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"])),
+        ("archmage", TEST_DAY, TEST_DAY + timedelta(days=LOAN_TERM_DAYS["archmage"])),
+        (YEAR_BOUNDARY_LEVEL, YEAR_BOUNDARY_BORROWED_ON, YEAR_BOUNDARY_DUE_ON),
+    ],
+)
+def test_loan_overdue_boundary_precision(client, db, level, borrowed_on, due_date):  # OVD-01..03, CC-28 to CC-31
+    clock_time = datetime.combine(borrowed_on, WITHIN_HALL_HOURS.time())
+    reader = make_reader(db, level, clock_time)
+    loan = borrow(client, reader, make_book(db).id).json()
+    assert loan["due_at"] == due_date.isoformat()
+
+    assert_state(status_at(client, db, reader, last_second_of(due_date)), overdue=False)
+    assert_state(status_at(client, db, reader, first_second_of(due_date + timedelta(days=1))), overdue=True)
+
+
+# --- 6. RETURN TIME-BOUNDARY & STATUS CLEARANCE ------------------------------
+
+@pytest.mark.parametrize(
+    "return_time, expected_prior_overdue",
+    [
+        (last_second_of(TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"])), False),
+        (first_second_of(TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"] + 1)), True),
+    ],
+)
+def test_returning_loan_at_exact_boundaries_clears_status(
+    client, db, return_time, expected_prior_overdue
+):  # CC-37, LOAN-08
+    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
+    loan = borrow(client, reader, make_book(db).id).json()
+
+    assert_state(status_at(client, db, reader, return_time), overdue=expected_prior_overdue)
 
     response = return_loan(client, reader, loan["loan_id"])
-
     assert response.status_code == 200
-    assert status_at(client, db, reader, last_second) == {"blocked": False, "open_loans": [], "active_session": None}
-
-
-def test_returning_on_the_first_overdue_second_lifts_the_block_from_that_moment(client, db):  # CC-37
-    reader = make_reader(db, "mage", WITHIN_HALL_HOURS)
-    loan = borrow(client, reader, make_book(db).id).json()
-    first_overdue = first_second_of(TEST_DAY + timedelta(days=LOAN_TERM_DAYS["mage"] + 1))
-    assert_state(status_at(client, db, reader, first_overdue), overdue=True)  # blocked until it is returned
-
-    response = return_loan(client, reader, loan["loan_id"])  # LOAN-08: returning is unrestricted
-
-    assert response.status_code == 200
-    assert status_at(client, db, reader, first_overdue) == {"blocked": False, "open_loans": [], "active_session": None}
+    assert status_at(client, db, reader, return_time) == {"blocked": False, "open_loans": [], "active_session": None}
