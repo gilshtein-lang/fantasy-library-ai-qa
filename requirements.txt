@@ -2,7 +2,6 @@ fastapi
 uvicorn
 sqlalchemy>=2.0
 httpx
-httpx2
 pytest
 pyyaml
 jsonschema
