@@ -1,0 +1,52 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Full runs in a row (the project rule before a delivery is 5)"
+        required: false
+        default: "1"
+      pytest_args:
+        description: "Extra pytest arguments, for example: tests/test_loans.py -k borrow"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run tests
+        # Inputs reach the shell as environment variables, never pasted into the script text.
+        # Tests run one process at a time on purpose: the race tests use real threads on one
+        # SQLite file (test-strategy section 3), so no pytest-xdist here.
+        env:
+          RUNS: ${{ inputs.runs || '1' }}
+          PYTEST_ARGS: ${{ inputs.pytest_args }}
+        run: |
+          set -e
+          case "$RUNS" in
+            ''|*[!0-9]*|0) echo "runs must be a whole number of at least 1, got '$RUNS'"; exit 1 ;;
+          esac
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::run $i of $RUNS"
+            python -m pytest -q -p no:cacheprovider $PYTEST_ARGS
+            echo "::endgroup::"
+          done
