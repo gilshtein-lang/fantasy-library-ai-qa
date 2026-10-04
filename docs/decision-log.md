@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.8. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30; the status of each is stated in its entry and in the summary table.
+**Status:** v0.9. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30. DEC-66 was added on 2026-10-03; the status of each is stated in its entry and in the summary table.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -83,6 +83,7 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-63 | Library time zone (CLK-05) | Machine's local zone, unconfigured | `LIBRARY_TIME_ZONE`, default `Asia/Jerusalem` | Different |
 | DEC-64 | Login timing side channel | Not recorded | Closed (constant-time check) | n/a |
 | DEC-65 | Test mode kept as a strict switch, no endpoint | Rewrite the requirements to match the code (option 1) | A strict environment-variable switch (option 3) | Different |
+| DEC-66 | Level change, item removal and return take locks (F1) | Not recorded | Same lock mechanism as DEC-52 and DEC-62 | Amends DEC-52, DEC-62 |
 
 ---
 
@@ -483,6 +484,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Limit:** the mechanism was tested only on SQLite. It has never been run against a real PostgreSQL, although DEC-20 chose PostgreSQL. SQLite takes a write lock on the whole database for any `UPDATE`, so a test that only checks two different items both succeed cannot tell a per-row lock apart from a global one; nothing here was in fact proof of per-row granularity (QA Lead review, 2026-09-28, finding M2).
 - **Gap found:** the lock was only ever taken on the item's row. Two requests from the *same reader* for two *different* items both passed every per-reader check side by side, because nothing serialized them (QA Lead review, 2026-09-28, finding C3). Closed by DEC-62.
 - **Affects:** GRM-04, GRM-10, LOAN-13, CC-14, CC-19. Fills `docs/design.md` section 7.
+- **Amended by DEC-66 (2026-10-03):** the item lock is also taken when an item is removed, and `lock_item` reports an item that vanished while the request waited.
 
 ### DEC-53. Level change endpoint
 - **Status:** made in code by the AI, not yet reviewed by the lead.
@@ -557,6 +559,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Consequence:** the partial unique index from DEC-43 is not built; this mechanism supersedes it.
 - **Limit:** proved on SQLite with three tests that race the same reader against themselves (borrow same book, borrow two books at the limit, start two sessions) and confirmed red on the code before this decision. Like DEC-52, the per-row behaviour itself is unverified on PostgreSQL.
 - **Affects:** LOAN-02, LOAN-12, GRM-06, CC-14, CC-19. Amends DEC-43 (drops the unique index), amends DEC-52 (adds the reader lock and the fixed lock order). Fills `docs/design.md` sections 2 and 7.
+- **Amended by DEC-66 (2026-10-03):** the reader lock is also taken by the level change and by the return, not only in `POST /me/loans` and `POST /me/sessions`.
 
 ### DEC-63. Library time zone made configurable
 - **Context:** CLK-05 (spec v1.3) requires all dates and hall hours to be evaluated in one fixed, configured time zone. The code read `datetime.now()` with no zone at all: whatever zone the machine happened to be in (a QA Lead review, 2026-09-28, finding M4, alongside CLK-01 being bypassed directly in `auth.py` and `deps.py`).
@@ -584,6 +587,15 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Verified:** `tests/test_test_mode.py` (40 tests): off when the variable is missing and for every other value; a stored clock of 11:00 ignored when the real time is 03:00, for borrowing and for starting a session; the same setup honoured in test mode; no route or contract field about clocks; a clock named in a body refused with a 422 that points at the field; a clock in the query string never used. Each check was proven red by deliberately breaking the code.
 - **Amends:** DEC-58 (in part: the switch is added and CLK-02 to CLK-04, CC-49 and CC-50 are now tested), DEC-21 (CLK-02 stands as written in the requirement).
 - **Affects:** CLK-02, CLK-03, CLK-04, CC-49, CC-50.
+
+### DEC-66. Level change, item removal and return take locks
+- **Status:** made in code by the AI on 2026-09-30, closing finding F1 of the QA Lead review of that date; written into the log on 2026-10-03 under a one-time lift of the freeze. The options, the AI's recommendation and the lead's reasoning for the change itself were not in the supplied files and are not recovered.
+- **Context:** the review found three more check-then-write races beside those DEC-52 and DEC-62 cover: a level change racing a borrow by the same reader (LVL-05, LVL-06); the removal of an item racing a borrow or a session start on that item (CAT-04); the same loan returned twice at once (LOAN-07). Each was shown failing on the old code before the fix.
+- **Decision:** the same mechanism as DEC-52 and DEC-62 (a dummy `UPDATE`, reader first and then item, rollback at once on a rejection). The level change (`/readers/{reader_id}/level`) locks the reader whose level changes before it reads anything. Removing an item locks the item before it reads anything. A return locks the returning reader before it looks up the loan, so the second of two returns finds the loan already returned. In the borrow, the reader's row is re-read after its lock, so a level change committed while the request waited counts. `lock_item` returns False when the item was removed while the request waited, and the borrow and the session start then answer 404 and create nothing.
+- **Verified:** `tests/test_concurrency.py`, real threads and real requests (DEC-60): four new cases (downgrade against a borrow, removal of a book against a borrow, removal of a grimoire against a session start, the same loan returned twice), ten cases in all. Six deliberate breaks of the fix were each caught.
+- **Limit:** SQLite only, as for DEC-52 and DEC-62. The lead accepted on 2026-10-03 that on SQLite either `lock_reader` or `lock_item` alone keeps the last-copy race test (`POST /me/loans`) green and only removing both is caught, because SQLite takes one write lock for the whole database. DEC-60's rule to prove each element of the fix separately cannot be met for that pair on SQLite; only a run on PostgreSQL would settle it.
+- **Amends:** DEC-52 and DEC-62 (where the locks are taken).
+- **Affects:** LVL-05, LVL-06, CAT-04, LOAN-07, GRM-10, LOAN-13. Fills `docs/design.md` section 7 and `docs/test-strategy.md` section 3.
 
 ---
 
@@ -640,14 +652,14 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
 - Sections of `docs/design.md` still open: the fields of the request log (DEC-41: `main.py` has no logging layer yet), the minimal UI (DEC-18: not in the supplied files), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 and DEC-62 has never met PostgreSQL), the traceability table.
-- Review by the lead of DEC-48 to DEC-57, DEC-62 to DEC-65.
+- Review by the lead of DEC-48 to DEC-57, DEC-62 to DEC-66.
 - The source of DEC-45 (see its entry).
-- `docs/test-strategy.md` describes a test-mode clock endpoint (DEC-58 amended this away), a script-built reader pool (DEC-59 amended this away), and "one concurrency test (GRM-10)" (now five: GRM-10, LOAN-13, GRM-06, LOAN-02, LOAN-12, per DEC-62); it needs its own unfreezing to catch up.
 
 ---
 
 ## 6. Change history
 
+- **v0.9 (2026-10-03):** DEC-66 added (finding F1); DEC-52 and DEC-62 carry a pointer to it. The bullet in section 5 saying that `docs/test-strategy.md` still describes a test-mode clock endpoint, a script-built reader pool and one concurrency test was removed: it had been wrong since test-strategy v0.3 and v0.4, and the concurrency list is brought up to date by this update. DEC-66 added to the bullet that lists decisions awaiting the lead's review. The lead lifted the documentation freeze once, for this file, `docs/design.md` (v0.4) and `docs/test-strategy.md` (v0.5), for this change only.
 - **v0.8 (2026-09-30):** DEC-65 added; DEC-58 annotated as amended by it. The lead lifted the documentation freeze once, for `docs/spec.md` (v1.5), `docs/critical-cases.md` (v0.3), this file, `docs/test-strategy.md` (v0.4) and `docs/design.md` (v0.3), for this change only.
 - **v0.7 (2026-09-29):** DEC-62 to DEC-64 added, closing findings C3, M2 (partly, by amending DEC-52's own text), and M4 and L7 from the QA Lead review of 2026-09-28. DEC-43 and DEC-52 amended in place rather than only cross-referenced, so a reader of either entry sees the correction without following a link. "Not decided yet" brought in line with the code again: the design-document sections these three decisions fill are noted as still needing `docs/design.md` itself updated, and a new bullet flags that `docs/test-strategy.md` has fallen behind the same way `docs/design.md` had in v0.6. The lead lifted the documentation freeze for `docs/design.md` and `docs/test-strategy.md` in addition to this file, for this update (see their own change histories).
 - **v0.6 (2026-09-28):** DEC-45 to DEC-61 added; DEC-46 written from spec v1.4; the section "Not decided yet" brought in line with the code; this history added. The lead lifted the documentation freeze for this file only, for this update. No other document was changed.

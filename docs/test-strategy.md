@@ -1,6 +1,6 @@
 # Test Strategy
 
-**Status:** v0.4. The account of the clock and of CLK-02 to CLK-04 corrected after DEC-65; approved as corrected.
+**Status:** v0.5. The account of the clock and of CLK-02 to CLK-04 corrected after DEC-65; approved as corrected. Section 3 updated after DEC-66 (2026-10-03).
 
 A short strategy for verifying the Fantasy Library against `docs/spec.md`. Decisions behind it are recorded in `docs/decision-log.md`. CI, quality gates and defect seeding are out of this version (see section 6).
 
@@ -36,7 +36,7 @@ AUTH-07 and AUTH-08 (logout and token lifetime) were added to `docs/spec.md` aft
 - **API tests** carry all rules and boundaries. Time-dependent boundaries (for example 09:59:59, 10:00:00, 17:00:00, 17:00:01, 20:00:00) are checked by setting the reader's clock. The two sides of a boundary differ by one second (CLK-07).
 - **CLK-07** is checked with a time that carries fractions of a second: for example, 17:00:00.9 is treated as 17:00:00 and a session start is accepted, while 17:00:01.0 is rejected.
 - **UI tests** cover only 3 to 5 end-to-end flows: login, borrowing a book, a rejection with the reason shown on the page, a grimoire session, and returning a book. UI tests do not repeat boundary checks.
-- **Concurrency tests:** two simultaneous requests, exactly one succeeds. Originally planned as one test (GRM-10: two sessions for the same grimoire); in the event five are needed, because the item-only lock first built for GRM-10 does not by itself stop one reader racing themselves across two different items, so LOAN-13, GRM-06, LOAN-02 and LOAN-12 each need their own (DEC-62). All five run on SQLite only; see the limit recorded against DEC-52 and DEC-62 in `docs/decision-log.md`.
+- **Concurrency tests:** two simultaneous requests, exactly one succeeds. Originally planned as one test (GRM-10: two sessions for the same grimoire); in the event ten cases are needed, all in one parametrized test in `tests/test_concurrency.py`. The item-only lock first built for GRM-10 does not by itself stop one reader racing themselves across two different items, so LOAN-13, GRM-06, LOAN-02 and LOAN-12 each need their own (DEC-62). DEC-66 adds four: a level change against a borrow (LVL-05, LVL-06), the removal of a book against a borrow and of a grimoire against a session start (CAT-04), and the same loan returned twice (LOAN-07). One more case, two readers on two different grimoires, checks that the lock does not hold up unrelated items (GRM-04). All ten run on SQLite only; see the limit recorded against DEC-52 and DEC-62 in `docs/decision-log.md`.
 - **CLK-04 is checked in one application instance** (amending this section's original plan of a second instance, test mode off, started by a separate Docker Compose profile). Test mode is an environment variable read at every call (DEC-65), so a test switches it off for itself and no second instance is needed. The checks are in `tests/test_test_mode.py`.
 
 ---
@@ -100,6 +100,7 @@ The AI writes the entries from the lead's corrections, and the lead confirms the
 
 ## 7. Change history
 
+- **v0.5 (2026-10-03):** section 3: the list of concurrency tests brought in line with DEC-66 (ten cases instead of five).
 - **v0.4 (2026-09-30):** CLK-02 to CLK-04 and CC-49, CC-50 are no longer a gap: DEC-65 adds a strict test-mode switch and `tests/test_test_mode.py` covers them. Sections 2, 3 and 6 corrected accordingly.
 - **v0.3 (2026-09-29):** sections 2 to 4 corrected to match the code, which departed from this strategy's original plan in three places recorded in `docs/decision-log.md` (DEC-58: no test-mode clock endpoint; DEC-59: no reader-pool script, mostly direct database inserts instead of the librarian API; DEC-20 still undecided: SQLite, not PostgreSQL, and no Docker Compose file). AUTH-07 and AUTH-08 added to the risk table. Concurrency testing corrected from one test to five (DEC-62). CLK-02 to CLK-04 and CC-49, CC-50 moved to section 6 as an accepted gap, and the PostgreSQL run added there as an open item. The lead lifted the documentation freeze for this file for this update.
 - **v0.2:** time is evaluated in whole seconds (CLK-07, decision DEC-40 in `docs/decision-log.md`). CLK-07 placed in the High tier; boundary examples in section 3 written with seconds; a check of CLK-07 added; the time-setting endpoint must accept fractions of a second. Status updated to approved.
