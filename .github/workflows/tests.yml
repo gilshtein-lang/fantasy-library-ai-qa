@@ -11,7 +11,7 @@ on:
         required: false
         default: "1"
       pytest_args:
-        description: "Extra pytest arguments, for example: tests/test_loans.py -k borrow"
+        description: "Extra pytest arguments, for example: tests/test_loans.py -k borrow (add -n 0 to run in one process)"
         required: false
         default: ""
 
@@ -35,18 +35,48 @@ jobs:
 
       - name: Run tests
         # Inputs reach the shell as environment variables, never pasted into the script text.
-        # Tests run one process at a time on purpose: the race tests use real threads on one
-        # SQLite file (test-strategy section 3), so no pytest-xdist here.
+        # -n auto: one pytest worker per CPU (pytest-xdist). Each worker imports tests/conftest.py,
+        # which makes its own temporary directory and SQLite file, so workers share no database.
+        # A later -n in pytest_args wins, so "-n 0" gives a sequential run.
+        # -v prints every test with its result; each run is also kept in a file for the summary.
         env:
           RUNS: ${{ inputs.runs || '1' }}
           PYTEST_ARGS: ${{ inputs.pytest_args }}
         run: |
-          set -e
+          set -eo pipefail
           case "$RUNS" in
             ''|*[!0-9]*|0) echo "runs must be a whole number of at least 1, got '$RUNS'"; exit 1 ;;
           esac
+          mkdir -p "$RUNNER_TEMP/test-logs"
           for i in $(seq 1 "$RUNS"); do
             echo "::group::run $i of $RUNS"
-            python -m pytest -q -p no:cacheprovider $PYTEST_ARGS
+            python -m pytest -v -n auto -p no:cacheprovider $PYTEST_ARGS 2>&1 | tee "$RUNNER_TEMP/test-logs/run-$i.log"
             echo "::endgroup::"
           done
+
+      - name: List of executed tests
+        # Runs even when a test failed. Shows the result line of every run and, for the last
+        # run (the failing one, if a run failed), each test with its outcome, sorted by id.
+        if: always()
+        run: |
+          shopt -s nullglob
+          logs=("$RUNNER_TEMP"/test-logs/run-*.log)
+          if [ ${#logs[@]} -eq 0 ]; then echo "No test log found." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          last=$(ls -v "${logs[@]}" | tail -n 1)
+          {
+            echo "### Tests"
+            echo
+            for log in $(ls -v "${logs[@]}"); do
+              echo "- $(basename "$log" .log): $(grep -E '^=+ .*(passed|failed|error|no tests ran|deselected).* in [0-9.]+s' "$log" | tail -n 1 | tr -d '=' | sed 's/^ *//;s/ *$//')"
+            done
+            echo
+            echo "<details><summary>Every test of $(basename "$last" .log)</summary>"
+            echo
+            echo '```'
+            # Sequential lines end with the outcome; xdist lines start with "[gwN] [ nn%] OUTCOME id".
+            sed -E 's/^\[gw[0-9]+\] +\[ *[0-9]+%\] ([A-Z]+) (.*)$/\2 \1/; s/ +\[ *[0-9]+%\]$//' "$last" \
+              | sed -E 's/ +([A-Z]+)$/ \1/' | grep -E ' (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)$' | sort
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
