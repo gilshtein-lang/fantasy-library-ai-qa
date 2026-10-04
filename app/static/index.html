@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Library</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+  li { margin: .35rem 0; }
+  #message { min-height: 1.5rem; font-weight: 600; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Fantasy Library</h1>
+<p id="message" data-testid="message" role="status"></p>
+
+<form id="login-form" data-testid="login-form">
+  <label>Login <input id="login" data-testid="login" autocomplete="username"></label>
+  <label>Password <input id="password" data-testid="password" type="password" autocomplete="current-password"></label>
+  <button type="submit" data-testid="sign-in">Sign in</button>
+</form>
+
+<main id="app" hidden>
+  <button id="sign-out" data-testid="sign-out">Sign out</button>
+  <section>
+    <h2>Catalog</h2>
+    <ul id="catalog" data-testid="catalog"></ul>
+  </section>
+  <section id="status" hidden>
+    <h2>My status</h2>
+    <p id="blocked" data-testid="blocked" hidden>You are blocked: you have an overdue loan.</p>
+    <ul id="loans" data-testid="loans"></ul>
+    <p id="active-session" data-testid="active-session"></p>
+  </section>
+</main>
+
+<script>
+let token = null;
+
+const $ = (id) => document.getElementById(id);
+const say = (text) => { $("message").textContent = text; };
+
+async function api(method, path, body) {
+  const headers = {};
+  if (body) headers["Content-Type"] = "application/json";
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const data = response.status === 204 ? null : await response.json();
+  return { ok: response.ok, status: response.status, data };
+}
+
+function errorText(data) {
+  if (data && typeof data.detail === "string") return data.detail;
+  if (data && Array.isArray(data.detail)) return data.detail.map((d) => d.msg).join("; ");
+  return "Request failed";
+}
+
+function button(label, testId, onClick) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.dataset.testid = testId;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+async function refresh() {
+  const items = await api("GET", "/items");
+  const catalog = $("catalog");
+  catalog.replaceChildren();
+  for (const item of items.data || []) {
+    const li = document.createElement("li");
+    li.dataset.testid = "item-" + item.item_id;
+    li.append(`${item.title} (${item.kind}, copies: ${item.copies}) `);
+    li.append(item.kind === "grimoire"
+      ? button("Start session", "start-session-" + item.item_id, () => act("/me/sessions", item.item_id, "Session started"))
+      : button("Borrow", "borrow-" + item.item_id, () => act("/me/loans", item.item_id, "Borrowed")));
+    catalog.append(li);
+  }
+
+  const status = await api("GET", "/me/status");
+  $("status").hidden = !status.ok;  // librarians have no status
+  if (!status.ok) return;
+  $("blocked").hidden = !status.data.blocked;
+  const loans = $("loans");
+  loans.replaceChildren();
+  for (const loan of status.data.open_loans) {
+    const li = document.createElement("li");
+    li.dataset.testid = "loan-" + loan.loan_id;
+    li.append(`Item ${loan.item_id}, due ${loan.due_at}${loan.overdue ? " (overdue)" : ""} `);
+    li.append(button("Return", "return-" + loan.loan_id, () => giveBack(loan.loan_id)));
+    loans.append(li);
+  }
+  const session = status.data.active_session;
+  $("active-session").textContent = session ? `Grimoire session until ${session.ends_at}` : "No active session";
+}
+
+async function act(path, itemId, success) {
+  const result = await api("POST", path, { item_id: itemId });
+  say(result.ok ? success : errorText(result.data));
+  await refresh();
+}
+
+async function giveBack(loanId) {
+  const result = await api("POST", `/me/loans/${loanId}/return`);
+  say(result.ok ? "Returned" : errorText(result.data));
+  await refresh();
+}
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const result = await api("POST", "/auth/login", { login: $("login").value, password: $("password").value });
+  if (!result.ok) { say(errorText(result.data)); return; }
+  token = result.data.token;
+  say("");
+  $("login-form").hidden = true;
+  $("app").hidden = false;
+  await refresh();
+});
+
+$("sign-out").addEventListener("click", async () => {
+  await api("POST", "/auth/logout");
+  token = null;
+  $("app").hidden = true;
+  $("login-form").hidden = false;
+  $("password").value = "";
+  say("Signed out");
+});
+</script>
+</body>
+</html>

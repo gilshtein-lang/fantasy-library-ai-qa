@@ -7,4 +7,5 @@ pyyaml
 jsonschema
 openapi-spec-validator
 pytest-xdist
+pytest-playwright
 tzdata
