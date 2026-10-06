@@ -184,5 +184,5 @@ record both in the decision-log entry.
 - The state in ai-context.md is derived; confirm the test count and document versions by
   running the suite and grepping docs/ at the start of every new chat.
 - Out of scope by decision: fines, renewals, booking ahead, automatic level changes,
-  self-registration, password recovery, several time zones, a web page, Docker Compose and
+  self-registration, password recovery, several time zones, Docker Compose and
   PostgreSQL (the locking is exercised on SQLite only).
