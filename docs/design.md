@@ -1,6 +1,6 @@
 # Fantasy Library: Application Design
 
-**Status:** DRAFT v0.4. Sections 1, 2, 3, 4, 5 and 7 are decided. The logging decision is recorded in section 6, its fields are open. Sections 8, 9 and 10 are still to be decided.
+**Status:** DRAFT v0.5. Sections 1, 2, 3, 4, 5, 7 and 8 are decided. The logging decision is recorded in section 6, its fields are open. Sections 9 and 10 are still to be decided.
 
 This document describes how the application in `docs/spec.md` is built. It is written section by section as decisions are made; each significant decision is recorded in `docs/decision-log.md`. The spec stays the single source of truth for behaviour: this document only says where and how each requirement is implemented.
 
@@ -123,7 +123,13 @@ The exact list of fields is fixed after sections 4 and 5, because the outcome fi
 
 ## 8. Minimal UI
 
-To be decided.
+**Decided (DEC-18, DEC-67):** one static page, `app/static/index.html`, plain HTML and JavaScript over the existing API. There is no build step, no framework, no template engine and no new dependency. `main.py` serves the page at `GET /` with `include_in_schema=False`, so the page is not part of the API contract in `openapi.yaml`.
+
+- **What the page does:** sign in; show the catalog; borrow a book or start a grimoire session; show the reader's open loans (with the due date and an overdue mark), the notice that the reader is blocked, and the active session; return a loan; sign out. A librarian can sign in and see the catalog; the status block is hidden, because `GET /me/status` is refused for a librarian.
+- **Token:** kept in a JavaScript variable only, never in browser storage, so a reload signs the reader out.
+- **Errors:** the page shows the message the API returns (`detail`; for a 422, the messages of the fields), so a rejection reaches the reader with its reason (LOAN-10).
+- **Test hooks:** every element a test uses carries a `data-testid`.
+- **Tests:** five browser flows in `tests/ui/` (DEC-32, DEC-67). The page holds no rules; boundaries are tested through the API.
 
 ## 9. Docker Compose
 
@@ -138,6 +144,7 @@ To be decided (a table from each requirement to the endpoint or rule that implem
 ## Change history
 
 - **v0.1:** first draft. Sections 1, 2 and the logging decision.
+- **v0.5 (2026-10-06):** section 8 written from DEC-18 and DEC-67: the minimal page, its behaviour, the token and the test hooks. The status line says that sections 1 to 5, 7 and 8 are decided.
 - **v0.4 (2026-10-03):** sections 3 and 7 and the "two lines of defence" paragraph brought in line with DEC-66: which operations lock, what `lock_item` returns, the re-read of the reader in the borrow.
 - **v0.3 (2026-09-30):** the clock (sections 3, 4 and 5) brought in line with DEC-65: test mode is a strict `TEST_MODE` switch, and a stored `clock_time` is ignored outside it.
 - **v0.2 (2026-09-29):** sections 3, 4, 5 and 7 filled in from decisions already standing in the code (DEC-48, DEC-49, DEC-55, DEC-58, DEC-52), and from two decisions made during this update (DEC-62, DEC-63). Section 1's clock description and project-structure diagram corrected to match the code (no test mode, no `scripts/`, no `docker-compose.yml`; `locks.py` and `security.py` added). Section 2's locking and "second line of defence" bullets corrected: the reader's row is locked too, in a fixed order, and the partial unique index was never built. The lead lifted the documentation freeze for this file for this update.

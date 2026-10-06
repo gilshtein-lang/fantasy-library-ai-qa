@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.9. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30. DEC-66 was added on 2026-10-03; the status of each is stated in its entry and in the summary table.
+**Status:** v0.10. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30. DEC-66 was added on 2026-10-03. DEC-67 and DEC-68 were added on 2026-10-06; the status of each is stated in its entry and in the summary table.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -84,6 +84,8 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-64 | Login timing side channel | Not recorded | Closed (constant-time check) | n/a |
 | DEC-65 | Test mode kept as a strict switch, no endpoint | Rewrite the requirements to match the code (option 1) | A strict environment-variable switch (option 3) | Different |
 | DEC-66 | Level change, item removal and return take locks (F1) | Not recorded | Same lock mechanism as DEC-52 and DEC-62 | Amends DEC-52, DEC-62 |
+| DEC-67 | UI test tooling | Playwright with a real browser (option 1) | Same | Same |
+| DEC-68 | Test client dependency: `httpx2` instead of `httpx` | First: remove `httpx2` as unused (wrong); after the CI warning: `httpx2` instead of `httpx` | `httpx2` instead of `httpx` | Same |
 
 ---
 
@@ -597,6 +599,26 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Amends:** DEC-52 and DEC-62 (where the locks are taken).
 - **Affects:** LVL-05, LVL-06, CAT-04, LOAN-07, GRM-10, LOAN-13. Fills `docs/design.md` section 7 and `docs/test-strategy.md` section 3.
 
+### DEC-67. UI tests with Playwright
+- **Context:** DEC-18 and DEC-32 call for a minimal page and 3 to 5 end-to-end UI flows. The page did not exist and the tooling was listed as not decided (section 5 of this log, section 6 of `docs/test-strategy.md`).
+- **Options:** (1) Playwright with a real browser; (2) jsdom through npm; (3) the page only, UI test tooling later. In all three the page is one static HTML file with plain JavaScript over the existing API.
+- **AI recommended:** (1). The AI advised against (2): a second toolchain in a Python repository for weaker evidence, because jsdom is an emulation and not a browser.
+- **Lead decided:** (1).
+- **Reasoning:** no reason stated by the lead; the AI's reasoning for (1), accepted: the flows check what the reader sees, in a real browser, in the same way on the lead's machine and in CI.
+- **Decision:** `app/static/index.html`, served at `GET /` and not part of `openapi.yaml` (`docs/design.md` section 8). `tests/ui/test_flows.py` holds five flows: login and catalog; borrowing; a rejection with its reason shown; a grimoire session; returning a loan. Expected values come from `app/rules`, and setup goes straight to the database (DEC-59). `tests/ui/conftest.py` runs the real application in the same process on a free port (fixture `base_url`). `pytest-playwright` is in `requirements.txt`; CI installs Chromium before the tests; locally `python -m playwright install chromium`, or `--browser-channel chrome` (or `msedge`) to use an installed browser.
+- **Verified:** 252 tests (247 and the 5 flows), three full runs in a row green. The flows passed on Linux with Chromium (the AI's container), on Windows with Chrome (the lead's machine) and in CI (reported by the lead; the AI did not see the log). Six deliberate breaks of the page (no title, no due date, no rejection text, no session end, no refresh after a return, the borrow button posting to the wrong route) were each caught by the intended test, in a scratch copy.
+- **Limit:** Playwright is not pinned to a version; CI runs one browser on one system. No flow covers a wrong password, signing out or the librarian's view of the page (the scope of DEC-32).
+- **Affects:** DEC-18, DEC-32. Fills `docs/design.md` section 8 and `docs/test-strategy.md` sections 3 and 6.
+
+### DEC-68. `httpx2` instead of `httpx` for the Starlette test client
+- **Context:** `requirements.txt` listed `httpx` and `httpx2` side by side. The AI took `httpx2` for unused, because nothing in the repository imports it, and recommended removing it; the lead removed it. CI then reported a `StarletteDeprecationWarning`: `starlette.testclient` (behind FastAPI's `TestClient`) deprecates `httpx` and asks for `httpx2`.
+- **Options:** (1) `httpx` only (the warning stays); (2) both; (3) `httpx2` instead of `httpx`.
+- **AI recommended:** first, removing `httpx2` (wrong: the check looked only at the repository's own imports, not at what the libraries in use require); after the warning, (3).
+- **Lead decided:** (3).
+- **Decision:** `requirements.txt` has `httpx2` and no `httpx`. Nothing in `app/` or `tests/` imports either directly; `httpx2` is used only through `TestClient`.
+- **Verified:** in a clean environment with `httpx2` and no `httpx`, 247 tests passed with no warning (one run); in the lead's CI the warning is gone and the run is green.
+- **Affects:** `requirements.txt`, the whole test suite.
+
 ---
 
 ## 3. Where the lead changed course
@@ -648,10 +670,9 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 
 - Whether defects are deliberately seeded in the app, and how they are documented (postponed until tests exist, DEC-35).
 - CI pipeline and quality gates.
-- Tooling for UI tests.
 - Implementation of the metrics script and the exact set of metrics.
 - Format of the release summary.
-- Sections of `docs/design.md` still open: the fields of the request log (DEC-41: `main.py` has no logging layer yet), the minimal UI (DEC-18: not in the supplied files), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 and DEC-62 has never met PostgreSQL), the traceability table.
+- Sections of `docs/design.md` still open: the fields of the request log (DEC-41: `main.py` has no logging layer yet), Docker Compose and the run on PostgreSQL (DEC-20: not in the supplied files; tests run on SQLite, so the locking in DEC-52 and DEC-62 has never met PostgreSQL), the traceability table.
 - Review by the lead of DEC-48 to DEC-57, DEC-62 to DEC-66.
 - The source of DEC-45 (see its entry).
 
@@ -659,6 +680,7 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 
 ## 6. Change history
 
+- **v0.10 (2026-10-06):** DEC-67 (UI tests with Playwright) and DEC-68 (`httpx2` instead of `httpx`) added; "Tooling for UI tests" and the minimal UI removed from section 5. The lead lifted the documentation freeze once, for `docs/design.md` (v0.5), `docs/test-strategy.md` (v0.6) and this file, for this change only. `docs/critical-cases.md` and `docs/spec.md` were not changed.
 - **v0.9 (2026-10-03):** DEC-66 added (finding F1); DEC-52 and DEC-62 carry a pointer to it. The bullet in section 5 saying that `docs/test-strategy.md` still describes a test-mode clock endpoint, a script-built reader pool and one concurrency test was removed: it had been wrong since test-strategy v0.3 and v0.4, and the concurrency list is brought up to date by this update. DEC-66 added to the bullet that lists decisions awaiting the lead's review. The lead lifted the documentation freeze once, for this file, `docs/design.md` (v0.4) and `docs/test-strategy.md` (v0.5), for this change only.
 - **v0.8 (2026-09-30):** DEC-65 added; DEC-58 annotated as amended by it. The lead lifted the documentation freeze once, for `docs/spec.md` (v1.5), `docs/critical-cases.md` (v0.3), this file, `docs/test-strategy.md` (v0.4) and `docs/design.md` (v0.3), for this change only.
 - **v0.7 (2026-09-29):** DEC-62 to DEC-64 added, closing findings C3, M2 (partly, by amending DEC-52's own text), and M4 and L7 from the QA Lead review of 2026-09-28. DEC-43 and DEC-52 amended in place rather than only cross-referenced, so a reader of either entry sees the correction without following a link. "Not decided yet" brought in line with the code again: the design-document sections these three decisions fill are noted as still needing `docs/design.md` itself updated, and a new bullet flags that `docs/test-strategy.md` has fallen behind the same way `docs/design.md` had in v0.6. The lead lifted the documentation freeze for `docs/design.md` and `docs/test-strategy.md` in addition to this file, for this update (see their own change histories).
