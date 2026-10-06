@@ -5,6 +5,7 @@ import pytest
 import uvicorn
 
 from app.main import app
+from tests.ui.pages.login_page import LoginPage
 
 SERVER_START_TIMEOUT_SECONDS = 10
 
@@ -28,3 +29,9 @@ def base_url():
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=SERVER_START_TIMEOUT_SECONDS)
+
+
+@pytest.fixture
+def login_page(page) -> LoginPage:
+    """The login page object on the browser page that pytest-playwright provides."""
+    return LoginPage(page)
