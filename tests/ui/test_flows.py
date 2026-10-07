@@ -7,6 +7,7 @@ tests/ui/pages (Page Object Model); the expectations stay in the tests.
 """
 from playwright.sync_api import expect
 
+from app.models import GrimoireSession, Loan, Token
 from app.routers.catalog import COPIES_BY_KIND
 from app.rules.grimoire import session_end
 from app.rules.loan import due_date, hours_rejection
@@ -31,6 +32,9 @@ def test_reader_signs_in_and_sees_the_catalog(login_page, db):
     expect(library.catalog_item(book.title)).to_be_visible()
     expect(library.catalog_item(book.title)).to_contain_text(f"copies: {COPIES_BY_KIND['book']}")
     expect(library.loans).to_have_count(0)
+    # Backend: the sign-in through the form issued exactly one token, for this reader (as in
+    # test_login_success_and_unique_token_issuance). The page keeps the token in memory only.
+    assert db.query(Token).filter_by(user_id=reader.id).count() == 1
 
 
 def test_reader_borrows_a_book(sign_in, db):
@@ -46,6 +50,12 @@ def test_reader_borrows_a_book(sign_in, db):
     expect(library.message).to_have_text(LibraryPage.BORROWED)
     expect(library.loans).to_have_count(1)
     expect(library.loan_of_item(book.id)).to_contain_text(due_date(WITHIN_HALL_HOURS, "mage").isoformat())
+    # Backend: the stored loan is the reader's, for the item (not for the loan id), still open.
+    stored = db.query(Loan).filter_by(reader_id=reader.id).one()
+    assert stored.item_id == book.id
+    assert stored.borrowed_at == WITHIN_HALL_HOURS
+    assert stored.due_at == due_date(WITHIN_HALL_HOURS, "mage")
+    assert stored.returned_at is None
 
 
 def test_rejection_reason_is_shown_on_the_page(sign_in, db):
@@ -59,6 +69,8 @@ def test_rejection_reason_is_shown_on_the_page(sign_in, db):
 
     expect(library.message).to_have_text(hours_rejection(OUTSIDE_HALL_HOURS))
     expect(library.loans).to_have_count(0)
+    # Backend: the refusal wrote nothing, so the empty list on the page is not just hidden rows.
+    assert db.query(Loan).count() == 0
 
 
 def test_mage_starts_a_grimoire_session(sign_in, db):
@@ -71,6 +83,11 @@ def test_mage_starts_a_grimoire_session(sign_in, db):
 
     expect(library.message).to_have_text(LibraryPage.SESSION_STARTED)
     expect(library.active_session).to_contain_text(session_end(WITHIN_HALL_HOURS).isoformat())
+    # Backend: one stored session of this reader for the grimoire, with the rule's start and end.
+    stored = db.query(GrimoireSession).filter_by(reader_id=reader.id).one()
+    assert stored.item_id == grimoire.id
+    assert stored.started_at == WITHIN_HALL_HOURS
+    assert stored.ends_at == session_end(WITHIN_HALL_HOURS)
 
 
 def test_reader_returns_a_book(sign_in, client, db):
@@ -85,3 +102,8 @@ def test_reader_returns_a_book(sign_in, client, db):
 
     expect(library.message).to_have_text(LibraryPage.RETURNED)
     expect(library.loans).to_have_count(0)  # the row was there before the click, so 0 is a real change
+    # Backend: the loan is kept and closed at the reader's clock, not deleted (as in the API test
+    # of LOAN-06).
+    stored = db.query(Loan).filter_by(reader_id=reader.id).one()
+    assert stored.item_id == book.id
+    assert stored.returned_at == WITHIN_HALL_HOURS

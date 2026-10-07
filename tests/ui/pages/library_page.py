@@ -3,8 +3,9 @@
 Page objects own the locators and the clicks. They never assert about the rules: what is
 expected on the page stays in the test, so the test shows what it checks.
 
-Locators: role, label or text first (what a reader sees); data-testid only for the two lists
-and the session text, which have no accessible name or role of their own.
+Locators: role, label or text first (what a reader sees); data-testid only for the two lists,
+the session text and the application container (the refresh counter), which have no accessible
+name or role of their own.
 """
 import re
 from contextlib import contextmanager
@@ -68,7 +69,7 @@ class LibraryPage:
         (a test hook in index.html); the count goes up by one after the page has filled the
         catalog, the loans and the session text.
         """
-        app = self.page.get_by_role("main")
+        app = self.page.get_by_test_id("app")
         before = int(app.get_attribute("data-refreshes") or 0)
         yield
         expect(app).to_have_attribute("data-refreshes", str(before + 1))
