@@ -53,8 +53,16 @@ data-testid hook).
   unrelated reason.
 - Each flow carries a comment tag with the requirement or critical-case IDs (`# LOAN-04, LOAN-06`).
   Tags are for traceability, not proof (core section 1).
-- An uncaught page error or an error in the browser console must fail the test. If no fixture does
-  that yet, say so in the delivery and propose it; do not add it unasked inside an unrelated batch.
+- After the checks on the page, a flow that changes data also checks the backend, the way the API
+  tests do: read the stored rows through the `db` fixture (`db.query(Model).filter_by(...)`) and
+  assert their content (the item, the dates from app/rules, `returned_at`), not only that a row
+  exists. A flow where a refusal is shown asserts that nothing was written. Sign-in asserts one
+  token row for the reader. Reuse the queries and the assertions of the matching API test; the page
+  holds no rules, so the expected values come from app/rules and config, never from the page.
+- The autouse fixture `no_page_errors` (tests/ui/conftest.py) fails a test on an uncaught error in
+  the page or an error written to the browser console. It skips Chromium's "Failed to load
+  resource" lines: the page turns a refusal (4xx) into a message that the flow checks. Do not
+  weaken it and do not turn it off for a single test.
 
 ## U5. Proof: page mutants
 

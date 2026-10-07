@@ -3,7 +3,7 @@ from typing import Callable, Iterator
 
 import pytest
 import uvicorn
-from playwright.sync_api import Page
+from playwright.sync_api import ConsoleMessage, Page
 
 from app.main import app
 from app.models import User
@@ -11,6 +11,10 @@ from tests.ui.pages.library_page import LibraryPage
 from tests.ui.pages.login_page import LoginPage
 
 SERVER_START_TIMEOUT_SECONDS = 10
+
+# Chromium logs every 4xx/5xx answer of a fetch as a console error with this text. The page turns a
+# refusal into a message that the flows check, so a refusal is not a page error.
+RESOURCE_FAILURE_PREFIX = "Failed to load resource"
 
 
 class _Server(uvicorn.Server):
@@ -41,6 +45,25 @@ def base_url() -> Iterator[str]:
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=SERVER_START_TIMEOUT_SECONDS)
+
+
+@pytest.fixture(autouse=True)
+def no_page_errors(page: Page) -> Iterator[None]:
+    """Fail the test on an uncaught error in the page or an error written to the browser console.
+
+    Without it a script that throws after the page has rendered leaves every flow green.
+    """
+    errors: list[str] = []
+
+    def on_console(message: ConsoleMessage) -> None:
+        if message.type == "error" and not message.text.startswith(RESOURCE_FAILURE_PREFIX):
+            errors.append(f"console error: {message.text}")
+
+    page.on("pageerror", lambda error: errors.append(f"uncaught error: {error}"))
+    page.on("console", on_console)
+    yield
+    page.evaluate("0")  # any call to the browser delivers the events that are still waiting
+    assert not errors, "the page reported errors:\n" + "\n".join(errors)
 
 
 @pytest.fixture
