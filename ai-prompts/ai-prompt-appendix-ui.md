@@ -39,6 +39,9 @@ data-testid hook).
 - Find that state by reading app/static/index.html: what the page fills last after the action
   (for example, the order in which refresh() fills the catalog, the loans and the session text).
   Do not guess it, and write it in the comment of the wait.
+- Do not use wait_for_load_state("networkidle") as that wait: after the first load the state has
+  already been reached and the call returns at once (a mutant with a slow /me/status survived it).
+  Wait for something the page itself changes.
 - A readiness wait must not depend on the data of the test. An empty list has no size and is
   not "visible"; do not use the visibility of a list that can be empty as "the page is ready".
 
@@ -72,3 +75,37 @@ data-testid hook).
   runs with -n auto.
 - State where it was verified (OS, browser). Playwright is not pinned (DEC-67 Limit); do not claim
   other browsers or other systems.
+
+## U7. Locators
+
+- Order of preference: (1) what a reader sees: get_by_role, get_by_label, get_by_text; (2) get_by_test_id,
+  only for an element that has no role, name or label of its own (a list, a status text).
+- Forbidden: XPath, chains of CSS selectors, tag selectors such as .locator("li") (use
+  get_by_role("listitem") inside a test-id container), and dynamic class names.
+- Find rows by what the reader sees (the title), not by an id the page builds. Anchor the text
+  (regex, exact=True) when one value can be the start of another ("Book 1" and "Book 10").
+- The names and text shapes the page writes ("Borrow", "Item <id>,", "copies: N") live in the page
+  object as constants or small methods, one place for each. A test never contains them. Locators
+  by text tie the tests to the page language; this rule keeps the cost of a change to one file.
+
+## U8. Fixtures and Python standards
+
+- Creating a page object, and any precondition several flows repeat (signing in), is a fixture in
+  tests/ui/conftest.py, not the same line repeated in each test. The flow that is about the login
+  itself uses the login page object directly.
+- Type hints: every fixture, every page object method and every test (`-> None`, typed
+  fixture parameters). snake_case for functions and variables, PascalCase for classes.
+- No time.sleep or wait_for_timeout anywhere in tests/ui, fixtures included. A server start is
+  awaited with an Event that the server sets, not polled.
+- State of the page is checked with expect(...), not with a raw assert. Reading a value is allowed
+  only to take a baseline inside a wait helper (for example the refresh counter).
+- Waiting for the network: networkidle is useless here (U3). page.expect_response returns when the
+  answer arrives, which is before the page has rendered it; it was not tried in this project, so
+  follow it with an expect(...) on the page and prove it with a late-render mutant (U5).
+- A component object (a catalog row, a loan row) only when a third place needs it. Two users do
+  not justify it.
+- Tests are independent: no shared state, no order. Each xdist worker has its own database, so U6's
+  run with -n 2 is the proof.
+- Not applied here, and not a defect: browser storage_state and API seeding through page.request. The
+  page keeps its token in memory only (design.md section 8), so a stored session cannot carry
+  over; setup goes straight to the database (DEC-59). A change to either is a lead decision.
