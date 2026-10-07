@@ -1,12 +1,25 @@
 """The page a signed-in reader sees: catalog, own loans, own session, messages.
 
-Page objects own the selectors and the clicks. They never assert about the rules: what is
+Page objects own the locators and the clicks. They never assert about the rules: what is
 expected on the page stays in the test, so the test shows what it checks.
+
+Locators: role, label or text first (what a reader sees); data-testid only for the two lists
+and the session text, which have no accessible name or role of their own.
 """
-from playwright.sync_api import Locator, Page
+import re
+from contextlib import contextmanager
+from typing import Iterator
+
+from playwright.sync_api import Locator, Page, expect
 
 
 class LibraryPage:
+    # Texts the page itself writes (app/static/index.html). They live here so a test and the page
+    # object do not each carry their own copy of the literal.
+    BORROWED = "Borrowed"
+    SESSION_STARTED = "Session started"
+    RETURNED = "Returned"
+
     def __init__(self, page: Page) -> None:
         self.page = page
 
@@ -17,29 +30,45 @@ class LibraryPage:
 
     @property
     def message(self) -> Locator:
-        return self.page.get_by_test_id("message")
+        return self.page.get_by_role("status")
 
     @property
     def loans(self) -> Locator:
         """Rows of the reader's open loans."""
-        return self.page.get_by_test_id("loans").locator("li")
+        return self.page.get_by_test_id("loans").get_by_role("listitem")
 
     @property
     def active_session(self) -> Locator:
         return self.page.get_by_test_id("active-session")
 
-    def catalog_item(self, item_id: int) -> Locator:
-        return self.page.get_by_test_id(f"item-{item_id}")
+    def catalog_item(self, title: str) -> Locator:
+        """The catalog row of the item with this title (a row reads "<title> (<kind>, copies: N)")."""
+        return self.catalog.get_by_role("listitem").filter(has_text=re.compile(rf"^{re.escape(title)} \("))
 
-    def loan(self, loan_id: int) -> Locator:
-        return self.page.get_by_test_id(f"loan-{loan_id}")
+    def loan_of_item(self, item_id: int) -> Locator:
+        """The loan row of this item (a row reads "Item <id>, due <date>")."""
+        return self.loans.filter(has_text=f"Item {item_id},")
 
     # What a reader can do.
-    def borrow(self, item_id: int) -> None:
-        self.page.get_by_test_id(f"borrow-{item_id}").click()
+    def borrow(self, title: str) -> None:
+        self.catalog_item(title).get_by_role("button", name="Borrow").click()
 
-    def start_session(self, item_id: int) -> None:
-        self.page.get_by_test_id(f"start-session-{item_id}").click()
+    def start_session(self, title: str) -> None:
+        self.catalog_item(title).get_by_role("button", name="Start session").click()
 
-    def return_loan(self, loan_id: int) -> None:
-        self.page.get_by_test_id(f"return-{loan_id}").click()
+    def return_loan(self, item_id: int) -> None:
+        self.loan_of_item(item_id).get_by_role("button", name="Return").click()
+
+    @contextmanager
+    def waiting_for_refresh(self) -> Iterator[None]:
+        """Run an action and wait until the page has rendered the refresh that follows it.
+
+        A negative check (no loan row, no text) is true before the page has rendered anything, so
+        it needs a positive wait first. The page counts finished refreshes in data-refreshes
+        (a test hook in index.html); the count goes up by one after the page has filled the
+        catalog, the loans and the session text.
+        """
+        app = self.page.get_by_role("main")
+        before = int(app.get_attribute("data-refreshes") or 0)
+        yield
+        expect(app).to_have_attribute("data-refreshes", str(before + 1))

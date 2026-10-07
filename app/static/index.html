@@ -93,6 +93,8 @@ async function refresh() {
   }
   const session = status.data.active_session;
   $("active-session").textContent = session ? `Grimoire session until ${session.ends_at}` : "No active session";
+  // Test hook: counts finished refreshes, so a test can wait for the page to have rendered.
+  $("app").dataset.refreshes = String(Number($("app").dataset.refreshes || 0) + 1);
 }
 
 async function act(path, itemId, success) {

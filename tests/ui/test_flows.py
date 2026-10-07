@@ -7,6 +7,7 @@ tests/ui/pages (Page Object Model); the expectations stay in the tests.
 """
 from playwright.sync_api import expect
 
+from app.routers.catalog import COPIES_BY_KIND
 from app.rules.grimoire import session_end
 from app.rules.loan import due_date, hours_rejection
 from tests.conftest import (
@@ -17,62 +18,70 @@ from tests.conftest import (
     make_grimoire,
     make_reader,
 )
+from tests.ui.pages.library_page import LibraryPage
 
 
 def test_reader_signs_in_and_sees_the_catalog(login_page, db):
-    # UI flow 1: login, catalog.
+    # UI flow 1: login, catalog. AUTH-02
     book = make_book(db)
     reader = make_reader(db)
 
     library = login_page.open().sign_in_as(reader)
 
-    expect(library.catalog_item(book.id)).to_contain_text(book.title)
+    expect(library.catalog_item(book.title)).to_be_visible()
+    expect(library.catalog_item(book.title)).to_contain_text(f"copies: {COPIES_BY_KIND['book']}")
     expect(library.loans).to_have_count(0)
 
 
-def test_reader_borrows_a_book(login_page, db):
+def test_reader_borrows_a_book(sign_in, db):
     # UI flow 2: borrowing; the due date comes from the loan-term rule for the reader's level.
-    book = make_book(db)
+    # LOAN-01, LOAN-04
+    make_book(db)  # takes item id 1, so the borrowed book is item 2 while its loan is loan 1:
+    book = make_book(db)  # the row must show the item, not the loan
     reader = make_reader(db, level="mage", clock_time=WITHIN_HALL_HOURS)
 
-    library = login_page.open().sign_in_as(reader)
-    library.borrow(book.id)
+    library = sign_in(reader)
+    library.borrow(book.title)
 
+    expect(library.message).to_have_text(LibraryPage.BORROWED)
     expect(library.loans).to_have_count(1)
-    expect(library.loans.first).to_contain_text(due_date(WITHIN_HALL_HOURS, "mage").isoformat())
+    expect(library.loan_of_item(book.id)).to_contain_text(due_date(WITHIN_HALL_HOURS, "mage").isoformat())
 
 
-def test_rejection_reason_is_shown_on_the_page(login_page, db):
+def test_rejection_reason_is_shown_on_the_page(sign_in, db):
     # UI flow 3: LOAN-10, LOAN-11. The reader sees the reason, and no loan appears.
     book = make_book(db)
     reader = make_reader(db, clock_time=OUTSIDE_HALL_HOURS)
 
-    library = login_page.open().sign_in_as(reader)
-    library.borrow(book.id)
+    library = sign_in(reader)
+    with library.waiting_for_refresh():  # a count of 0 is true before the refresh has been rendered
+        library.borrow(book.title)
 
     expect(library.message).to_have_text(hours_rejection(OUTSIDE_HALL_HOURS))
     expect(library.loans).to_have_count(0)
 
 
-def test_mage_starts_a_grimoire_session(login_page, db):
-    # UI flow 4: the session end comes from the session-length rule.
+def test_mage_starts_a_grimoire_session(sign_in, db):
+    # UI flow 4: the session end comes from the session-length rule. GRM-01, GRM-02
     grimoire = make_grimoire(db)
     reader = make_reader(db, level="mage", clock_time=WITHIN_HALL_HOURS)
 
-    library = login_page.open().sign_in_as(reader)
-    library.start_session(grimoire.id)
+    library = sign_in(reader)
+    library.start_session(grimoire.title)
 
+    expect(library.message).to_have_text(LibraryPage.SESSION_STARTED)
     expect(library.active_session).to_contain_text(session_end(WITHIN_HALL_HOURS).isoformat())
 
 
-def test_reader_returns_a_book(login_page, client, db):
-    # UI flow 5: the loan is created through the API helper, the return through the page.
+def test_reader_returns_a_book(sign_in, client, db):
+    # UI flow 5: the loan is created through the API helper, the return through the page. LOAN-06
     book = make_book(db)
     reader = make_reader(db, level="mage", clock_time=WITHIN_HALL_HOURS)
-    loan_id = borrow(client, reader, book.id).json()["loan_id"]
+    borrow(client, reader, book.id)
 
-    library = login_page.open().sign_in_as(reader)
-    expect(library.loan(loan_id)).to_be_visible()
-    library.return_loan(loan_id)
+    library = sign_in(reader)
+    expect(library.loan_of_item(book.id)).to_be_visible()
+    library.return_loan(book.id)
 
-    expect(library.loans).to_have_count(0)
+    expect(library.message).to_have_text(LibraryPage.RETURNED)
+    expect(library.loans).to_have_count(0)  # the row was there before the click, so 0 is a real change
