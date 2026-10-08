@@ -20,6 +20,10 @@ class LibraryPage:
     BORROWED = "Borrowed"
     SESSION_STARTED = "Session started"
     RETURNED = "Returned"
+    # Names of the buttons (accessible names, as a reader reads them).
+    BORROW_BUTTON = "Borrow"
+    START_SESSION_BUTTON = "Start session"
+    RETURN_BUTTON = "Return"
 
     def __init__(self, page: Page) -> None:
         self.page = page
@@ -65,13 +69,13 @@ class LibraryPage:
 
     # What a reader can do.
     def borrow(self, title: str) -> None:
-        self.catalog_item(title).get_by_role("button", name="Borrow").click()
+        self.catalog_item(title).get_by_role("button", name=self.BORROW_BUTTON).click()
 
     def start_session(self, title: str) -> None:
-        self.catalog_item(title).get_by_role("button", name="Start session").click()
+        self.catalog_item(title).get_by_role("button", name=self.START_SESSION_BUTTON).click()
 
     def return_loan(self, item_id: int) -> None:
-        self.loan_of_item(item_id).get_by_role("button", name="Return").click()
+        self.loan_of_item(item_id).get_by_role("button", name=self.RETURN_BUTTON).click()
 
     @contextmanager
     def waiting_for_refresh(self) -> Iterator[None]:
@@ -81,6 +85,9 @@ class LibraryPage:
         it needs a positive wait first. The page counts finished refreshes in data-refreshes
         (a test hook in index.html); the count goes up by one after the page has filled the
         catalog, the loans and the session text.
+
+        For a librarian the page shows no status and returns from refresh() before the counter
+        goes up, so this wait would time out. A flow for the librarian's view needs another wait.
         """
         app = self.page.get_by_test_id("app")
         before = int(app.get_attribute("data-refreshes") or 0)
