@@ -39,6 +39,9 @@ def test_reader_signs_in_and_sees_the_catalog(login_page: LoginPage, db: Session
     expect(library.catalog_item(book.title)).to_contain_text(
         LibraryPage.copies_text(COPIES_BY_KIND["book"])
     )
+    # The reader's catalog has its action button (one book, one Borrow button). This is the pair
+    # of the librarian's flow 6, which asserts that a librarian's catalog has none.
+    expect(library.catalog_buttons).to_have_count(1)
     expect(library.loans).to_have_count(0)
     # The page used the token (it loaded the status) and wrote it nowhere in the browser.
     assert library.browser_storage_keys() == []
@@ -138,8 +141,8 @@ def test_librarian_signs_in_and_sees_the_catalog_without_a_status(login_page: Lo
     )
     expect(library.catalog_item(grimoire.title)).to_be_visible()
     # A librarian does not borrow or start sessions (spec section 3): no row has a Borrow or a
-    # Start session button. A reader's rows have them (flows 2 and 4 click them), so this is not
-    # a page that never shows buttons.
+    # Start session button. Flow 1 asserts that a reader's catalog has its button (flows 2 and 4
+    # click them), so this is not a page that never shows buttons.
     expect(library.catalog_buttons).to_have_count(0)
     # The sign-in wait returned after the page's refresh finished, so "hidden" is a real result.
     expect(library.status_heading).to_be_hidden()
