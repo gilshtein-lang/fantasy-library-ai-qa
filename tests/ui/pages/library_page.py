@@ -46,9 +46,22 @@ class LibraryPage:
         """The catalog row of the item with this title (a row reads "<title> (<kind>, copies: N)")."""
         return self.catalog.get_by_role("listitem").filter(has_text=re.compile(rf"^{re.escape(title)} \("))
 
+    @staticmethod
+    def copies_text(copies: int) -> str:
+        """The copy count as a catalog row writes it."""
+        return f"copies: {copies}"
+
     def loan_of_item(self, item_id: int) -> Locator:
         """The loan row of this item (a row reads "Item <id>, due <date>")."""
         return self.loans.filter(has_text=f"Item {item_id},")
+
+    def browser_storage_keys(self) -> list[str]:
+        """Keys that the page has written to localStorage and sessionStorage.
+
+        design.md section 8: the token stays in a JavaScript variable, never in browser storage.
+        expect(...) has no matcher for storage, so the test reads the keys and compares them.
+        """
+        return self.page.evaluate("[...Object.keys(localStorage), ...Object.keys(sessionStorage)]")
 
     # What a reader can do.
     def borrow(self, title: str) -> None:
