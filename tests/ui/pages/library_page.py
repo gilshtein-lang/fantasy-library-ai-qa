@@ -1,4 +1,4 @@
-"""The page a signed-in reader sees: catalog, own loans, own session, messages.
+"""The page a signed-in user sees: the catalog, a reader's own loans and session, messages.
 
 Page objects own the locators and the clicks. They never assert about the rules: what is
 expected on the page stays in the test, so the test shows what it checks.
@@ -24,6 +24,8 @@ class LibraryPage:
     BORROW_BUTTON = "Borrow"
     START_SESSION_BUTTON = "Start session"
     RETURN_BUTTON = "Return"
+    # The heading of the status block, which the page shows to a reader and hides for a librarian.
+    STATUS_HEADING = "My status"
 
     def __init__(self, page: Page) -> None:
         self.page = page
@@ -36,6 +38,16 @@ class LibraryPage:
     @property
     def message(self) -> Locator:
         return self.page.get_by_role("status")
+
+    @property
+    def catalog_buttons(self) -> Locator:
+        """Every button in the catalog (Borrow, Start session): a reader's actions."""
+        return self.catalog.get_by_role("button")
+
+    @property
+    def status_heading(self) -> Locator:
+        """The heading of the reader's status block (hidden for a librarian)."""
+        return self.page.get_by_role("heading", name=self.STATUS_HEADING)
 
     @property
     def loans(self) -> Locator:
@@ -83,11 +95,9 @@ class LibraryPage:
 
         A negative check (no loan row, no text) is true before the page has rendered anything, so
         it needs a positive wait first. The page counts finished refreshes in data-refreshes
-        (a test hook in index.html); the count goes up by one after the page has filled the
-        catalog, the loans and the session text.
-
-        For a librarian the page shows no status and returns from refresh() before the counter
-        goes up, so this wait would time out. A flow for the librarian's view needs another wait.
+        (a test hook in index.html); the count goes up by one at the end of refresh(), after the
+        page has filled the catalog and, for a reader, the loans and the session text. A librarian
+        has no status, and the count goes up for a librarian too, so this wait serves both roles.
         """
         app = self.page.get_by_test_id("app")
         before = int(app.get_attribute("data-refreshes") or 0)

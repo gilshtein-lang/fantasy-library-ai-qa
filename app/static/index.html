@@ -65,6 +65,10 @@ function button(label, testId, onClick) {
 }
 
 async function refresh() {
+  // The status is asked for first: only a reader has one (GET /me/status is refused for a
+  // librarian), so it also tells whether the reader's buttons belong on the catalog rows.
+  const status = await api("GET", "/me/status");
+  const isReader = status.ok;
   const items = await api("GET", "/items");
   const catalog = $("catalog");
   catalog.replaceChildren();
@@ -72,29 +76,34 @@ async function refresh() {
     const li = document.createElement("li");
     li.dataset.testid = "item-" + item.item_id;
     li.append(`${item.title} (${item.kind}, copies: ${item.copies}) `);
-    li.append(item.kind === "grimoire"
-      ? button("Start session", "start-session-" + item.item_id, () => act("/me/sessions", item.item_id, "Session started"))
-      : button("Borrow", "borrow-" + item.item_id, () => act("/me/loans", item.item_id, "Borrowed")));
+    if (isReader) {
+      li.append(item.kind === "grimoire"
+        ? button("Start session", "start-session-" + item.item_id, () => act("/me/sessions", item.item_id, "Session started"))
+        : button("Borrow", "borrow-" + item.item_id, () => act("/me/loans", item.item_id, "Borrowed")));
+    }
     catalog.append(li);
   }
 
-  const status = await api("GET", "/me/status");
-  $("status").hidden = !status.ok;  // librarians have no status
-  if (!status.ok) return;
-  $("blocked").hidden = !status.data.blocked;
+  $("status").hidden = !isReader;  // librarians have no status
+  if (isReader) showStatus(status.data);
+  // Test hook: counts finished refreshes (a reader's and a librarian's alike), so a test can wait
+  // for the page to have rendered.
+  $("app").dataset.refreshes = String(Number($("app").dataset.refreshes || 0) + 1);
+}
+
+function showStatus(data) {
+  $("blocked").hidden = !data.blocked;
   const loans = $("loans");
   loans.replaceChildren();
-  for (const loan of status.data.open_loans) {
+  for (const loan of data.open_loans) {
     const li = document.createElement("li");
     li.dataset.testid = "loan-" + loan.loan_id;
     li.append(`Item ${loan.item_id}, due ${loan.due_at}${loan.overdue ? " (overdue)" : ""} `);
     li.append(button("Return", "return-" + loan.loan_id, () => giveBack(loan.loan_id)));
     loans.append(li);
   }
-  const session = status.data.active_session;
+  const session = data.active_session;
   $("active-session").textContent = session ? `Grimoire session until ${session.ends_at}` : "No active session";
-  // Test hook: counts finished refreshes, so a test can wait for the page to have rendered.
-  $("app").dataset.refreshes = String(Number($("app").dataset.refreshes || 0) + 1);
 }
 
 async function act(path, itemId, success) {

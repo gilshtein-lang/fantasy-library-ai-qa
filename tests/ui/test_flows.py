@@ -21,6 +21,7 @@ from tests.conftest import (
     borrow,
     make_book,
     make_grimoire,
+    make_librarian,
     make_reader,
 )
 from tests.ui.pages.library_page import LibraryPage
@@ -119,3 +120,30 @@ def test_reader_returns_a_book(
     stored = db.query(Loan).filter_by(reader_id=reader.id).one()
     assert stored.item_id == book.id
     assert stored.returned_at == WITHIN_HALL_HOURS
+
+
+def test_librarian_signs_in_and_sees_the_catalog_without_a_status(login_page: LoginPage, db: Session) -> None:
+    # UI flow 6: the librarian's view. AUTH-02, CAT-02, AUTH-05 (a librarian has no status and no
+    # reader's buttons).
+    # The same catalog check as flow 1 shows the sign-in worked, so the hidden status block below
+    # is not just a page that failed to load.
+    book = make_book(db)
+    grimoire = make_grimoire(db)
+    librarian = make_librarian(db)
+
+    library = login_page.open().sign_in_as(librarian)
+
+    expect(library.catalog_item(book.title)).to_contain_text(
+        LibraryPage.copies_text(COPIES_BY_KIND["book"])
+    )
+    expect(library.catalog_item(grimoire.title)).to_be_visible()
+    # A librarian does not borrow or start sessions (spec section 3): no row has a Borrow or a
+    # Start session button. A reader's rows have them (flows 2 and 4 click them), so this is not
+    # a page that never shows buttons.
+    expect(library.catalog_buttons).to_have_count(0)
+    # The sign-in wait returned after the page's refresh finished, so "hidden" is a real result.
+    expect(library.status_heading).to_be_hidden()
+    # The page asked for the status and was refused (403); it shows no message for that.
+    expect(library.message).to_have_text("")
+    # Backend: the sign-in issued exactly one token, for this librarian.
+    assert db.query(Token).filter_by(user_id=librarian.id).count() == 1
