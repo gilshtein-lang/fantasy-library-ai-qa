@@ -1,6 +1,6 @@
 # Fantasy Library: Application Design
 
-**Status:** DRAFT v0.5. Sections 1, 2, 3, 4, 5, 7 and 8 are decided. The logging decision is recorded in section 6, its fields are open. Sections 9 and 10 are still to be decided.
+**Status:** DRAFT v0.6. Sections 1, 2, 3, 4, 5, 7 and 8 are decided. The logging decision is recorded in section 6, its fields are open. Sections 9 and 10 are still to be decided. Section 8 updated after DEC-69 (2026-10-09).
 
 This document describes how the application in `docs/spec.md` is built. It is written section by section as decisions are made; each significant decision is recorded in `docs/decision-log.md`. The spec stays the single source of truth for behaviour: this document only says where and how each requirement is implemented.
 
@@ -125,11 +125,12 @@ The exact list of fields is fixed after sections 4 and 5, because the outcome fi
 
 **Decided (DEC-18, DEC-67):** one static page, `app/static/index.html`, plain HTML and JavaScript over the existing API. There is no build step, no framework, no template engine and no new dependency. `main.py` serves the page at `GET /` with `include_in_schema=False`, so the page is not part of the API contract in `openapi.yaml`.
 
-- **What the page does:** sign in; show the catalog; borrow a book or start a grimoire session; show the reader's open loans (with the due date and an overdue mark), the notice that the reader is blocked, and the active session; return a loan; sign out. A librarian can sign in and see the catalog; the status block is hidden, because `GET /me/status` is refused for a librarian.
+- **What the page does:** sign in; show the catalog; borrow a book or start a grimoire session; show the reader's open loans (with the due date and an overdue mark), the notice that the reader is blocked, and the active session; return a loan; sign out. A librarian can sign in and see the catalog; the status block is hidden, because `GET /me/status` is refused for a librarian. The Borrow and Start session buttons are shown to a reader only; a librarian's catalog has none.
 - **Token:** kept in a JavaScript variable only, never in browser storage, so a reload signs the reader out.
 - **Errors:** the page shows the message the API returns (`detail`; for a 422, the messages of the fields), so a rejection reaches the reader with its reason (LOAN-10).
-- **Test hooks:** every element a test uses carries a `data-testid`.
-- **Tests:** five browser flows in `tests/ui/` (DEC-32, DEC-67). The page holds no rules; boundaries are tested through the API.
+- **Role and failures:** the page asks `GET /me/status` first. A successful answer means a reader; a 403 means a librarian (the catalog without the status block and without buttons). Any other answer, or no answer, or an answer that is not JSON, leaves the role unknown. A failing `GET /items` is treated the same way. Then the page shows the error message, hides the catalog and the status block, offers no action, and keeps only Sign out.
+- **Test hooks:** every element a test uses carries a `data-testid`; `<main data-testid="app">` also carries `data-refreshes`, a counter of finished refreshes (a reader's, a librarian's and a failed one), so a test can wait for the page to have rendered.
+- **Tests:** eight browser flows in `tests/ui/` (DEC-32, DEC-67, DEC-69); the number is not a limit. The page holds no rules; boundaries are tested through the API. One answer in them does not come from the real backend: the failure of a request, made with `page.route` (DEC-69).
 
 ## 9. Docker Compose
 
@@ -144,6 +145,7 @@ To be decided (a table from each requirement to the endpoint or rule that implem
 ## Change history
 
 - **v0.1:** first draft. Sections 1, 2 and the logging decision.
+- **v0.6 (2026-10-09):** section 8 brought in line with DEC-69: buttons for readers only, the role and failure handling, the `data-refreshes` hook, eight flows.
 - **v0.5 (2026-10-06):** section 8 written from DEC-18 and DEC-67: the minimal page, its behaviour, the token and the test hooks. The status line says that sections 1 to 5, 7 and 8 are decided.
 - **v0.4 (2026-10-03):** sections 3 and 7 and the "two lines of defence" paragraph brought in line with DEC-66: which operations lock, what `lock_item` returns, the re-read of the reader in the borrow.
 - **v0.3 (2026-09-30):** the clock (sections 3, 4 and 5) brought in line with DEC-65: test mode is a strict `TEST_MODE` switch, and a stored `clock_time` is ignored outside it.

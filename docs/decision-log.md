@@ -1,6 +1,6 @@
 # Decision Log
 
-**Status:** v0.10. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30. DEC-66 was added on 2026-10-03. DEC-67 and DEC-68 were added on 2026-10-06; the status of each is stated in its entry and in the summary table.
+**Status:** v0.11. DEC-01 to DEC-44 are approved (v0.5). DEC-45 to DEC-61 were added on 2026-09-28. DEC-62 to DEC-64 were added on 2026-09-29, closing findings from the QA Lead review. DEC-65 was added on 2026-09-30. DEC-66 was added on 2026-10-03. DEC-67 and DEC-68 were added on 2026-10-06; DEC-69 and DEC-70 on 2026-10-09; the status of each is stated in its entry and in the summary table.
 
 This project is built by an AI assistant under the direction of a human QA Lead. This log records every significant decision: the options considered, what the AI recommended, what the lead decided, and why. The lead makes each decision; the AI proposes, explains trade-offs and writes files only after the lead's go-ahead.
 
@@ -86,6 +86,8 @@ This project is built by an AI assistant under the direction of a human QA Lead.
 | DEC-66 | Level change, item removal and return take locks (F1) | Not recorded | Same lock mechanism as DEC-52 and DEC-62 | Amends DEC-52, DEC-62 |
 | DEC-67 | UI test tooling | Playwright with a real browser (option 1) | Same | Same |
 | DEC-68 | Test client dependency: `httpx2` instead of `httpx` | First: remove `httpx2` as unused (wrong); after the CI warning: `httpx2` instead of `httpx` | `httpx2` instead of `httpx` | Same |
+| DEC-69 | UI: the librarian's view, failures, number of flows | Counter for both roles; B for the failed status; `page.route` accepted (no other way to get a 5xx) | As recommended, extended: no way to go on when the role is unknown; a failing catalog the same; the number of flows is not a limit | Same |
+| DEC-70 | Pinned dependency versions | B: all direct dependencies with `==` | B | Same |
 
 ---
 
@@ -320,6 +322,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **AI recommended:** (a).
 - **Lead decided:** (a).
 - **Reasoning:** "Deep UI checking is not very important to us. Checking the functionality is more important, and it is better done at the API level."
+- **Amended by:** DEC-69 (the number of UI flows is no longer a limit).
 
 ### DEC-33. Risk priorities
 - **AI proposed** a three-tier table (Critical, High, Normal) based on cost of error and on where AI most often errs: time boundaries, rule interactions and access rights.
@@ -609,6 +612,7 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Verified:** 252 tests (247 and the 5 flows), three full runs in a row green. The flows passed on Linux with Chromium (the AI's container), on Windows with Chrome (the lead's machine) and in CI (reported by the lead; the AI did not see the log). Six deliberate breaks of the page (no title, no due date, no rejection text, no session end, no refresh after a return, the borrow button posting to the wrong route) were each caught by the intended test, in a scratch copy.
 - **Limit:** Playwright is not pinned to a version; CI runs one browser on one system. No flow covers a wrong password, signing out or the librarian's view of the page (the scope of DEC-32).
 - **Affects:** DEC-18, DEC-32. Fills `docs/design.md` section 8 and `docs/test-strategy.md` sections 3 and 6.
+- **Amended by:** DEC-69 (eight flows instead of five; the librarian's view is covered; the Limit about a wrong password and signing out still stands) and DEC-70 (Playwright is pinned).
 
 ### DEC-68. `httpx2` instead of `httpx` for the Starlette test client
 - **Context:** `requirements.txt` listed `httpx` and `httpx2` side by side. The AI took `httpx2` for unused, because nothing in the repository imports it, and recommended removing it; the lead removed it. CI then reported a `StarletteDeprecationWarning`: `starlette.testclient` (behind FastAPI's `TestClient`) deprecates `httpx` and asks for `httpx2`.
@@ -618,6 +622,28 @@ The lead's reasoning: for points 2 and 8, "more realistic"; for point 7, "if you
 - **Decision:** `requirements.txt` has `httpx2` and no `httpx`. Nothing in `app/` or `tests/` imports either directly; `httpx2` is used only through `TestClient`.
 - **Verified:** in a clean environment with `httpx2` and no `httpx`, 247 tests passed with no warning (one run); in the lead's CI the warning is gone and the run is green.
 - **Affects:** `requirements.txt`, the whole test suite.
+
+### DEC-69. UI: the librarian's view, failed requests, number of flows
+- **Context:** the review of the UI tests (verdict NEEDS REVISION) found that the page took a failed `GET /me/status` for a librarian and silently dropped the reader's buttons (reproduced); a probe showed that a failing `GET /items` threw inside `refresh()` with no message; the librarian's view had no flow (DEC-67 Limit); the documents spoke of five flows.
+- **Options:** (1) the wait for a librarian's page: (a) the refresh counter goes up for a librarian too, (b) `page.expect_response` then `expect(...)`, (c) wait for a catalog row; (2) a failed status: (A) keep and note it in the Limit, (B) 403 means a librarian and any other failure shows an error, (C) take the role from the sign-in or a new endpoint (an API change); (3) the number of flows: strict 3 to 5, or not a limit; (4) how to get a 5xx in a flow: `page.route`, or no flow.
+- **AI recommended:** (1a), advising against (1b) (a race: the answer arrives before the page renders it) and (1c) (the wait would depend on the data of the test); (2B), advising against (2C); for (4), `page.route`, because there is no real way to make a signed-in reader's request fail with a server error.
+- **Lead decided:** (1a); (2B), extended: when the role is unknown the page shows a visible error and no way to go on working, Sign out stays; a failing catalog is handled the same way; buttons that do not belong to a librarian are not shown to a librarian; the number of flows is not a strict limit; `page.route` is accepted.
+- **Reasoning:** no reason stated by the lead beyond the above; the AI's reasoning for (1a) and (2B), accepted: one wait serves both roles, and a failure must not look like another role.
+- **Decision:** `app/static/index.html`: the status is asked first (ok: reader; 403: librarian; anything else: role unknown), then the catalog; a failure of either shows the error through one path and leaves only Sign out; `data-refreshes` goes up in every case; `api()` survives an answer that is not JSON and no answer; Borrow and Start session are rendered for readers only. `tests/ui/test_flows.py` holds eight flows: the five of DEC-67, the librarian's view, a failed status, a failed catalog; each checks the backend after the page (`db`). `page.route` (`LoginPage.fail_request`) is the one answer that does not come from the real backend. A mutant counts as killed only when a check (`expect`, `assert`) catches it, not an action timeout (written into the working prompts for the UI, not into a project document). Actions time out after 5 s (`tests/ui/conftest.py`).
+- **Verified:** full suite once, 255 passed (247 API and 8 UI), Linux, Python 3.12.3, Chromium (the AI's container); UI tests 5 times in a row and once with `-n 2`. Page mutants (around `refresh()`: roles, buttons, failures, the refresh counter) are killed by a check, none by a timeout; a control run of the unchanged suite under the same load passed.
+- **Limit:** no flow covers: the overdue mark, the blocked notice, the join of 422 messages, signing out and its effects (the call, the login form coming back, the token cleared, the page hidden), a wrong password, a request that gets no answer, a failure of the status or the catalog on a LATER refresh (an old list or status block would stay: two mutants survive, equivalent on the first refresh). The AI did not see CI or a second browser or system for this change; the full suite was run once, not five times.
+- **Affects:** DEC-18, DEC-32, DEC-67. Fills `docs/design.md` section 8 and `docs/test-strategy.md` section 3.
+
+### DEC-70. Pinned dependency versions
+- **Context:** `requirements.txt` listed packages without versions (only `sqlalchemy>=2.0`), so CI installed the latest versions on every run. DEC-68 was already a break caused by a newer dependency, and the UI tests' server overrides an internal method of uvicorn (0.54.0).
+- **Options:** (A) pin only uvicorn and the Playwright packages; (B) pin every direct dependency with `==`; (C) a lock file with the transitive packages too.
+- **AI recommended:** (B), advising against (C): a new tool nobody asked for.
+- **Lead decided:** (B).
+- **Reasoning:** no reason stated by the lead; the AI's reasoning, accepted: CI and the lead's machine run the same versions the suite passed with.
+- **Decision:** `requirements.txt`: fastapi 0.142.4, uvicorn 0.54.0, sqlalchemy 2.1.4, httpx2 2.13.1 (DEC-68), pytest 9.1.1, pyyaml 6.0.3, jsonschema 4.26.0, openapi-spec-validator 0.9.0, pytest-xdist 3.8.0, pytest-playwright 0.9.0, playwright 1.56.0, tzdata 2026.5.
+- **Verified:** the full suite passed once with these versions (255 tests); `pip check` reports no broken requirements.
+- **Limit:** transitive packages (for example starlette 1.7.0, pydantic 2.13.5) are not pinned; the pins are the versions of the AI's container (Linux, Python 3.12.3), not checked on the lead's machine or in CI; updates are made by hand.
+- **Affects:** DEC-67 (its Limit says Playwright is not pinned), DEC-68.
 
 ---
 
@@ -680,6 +706,7 @@ The AI stated these as consequences of earlier decisions and asked the lead to o
 
 ## 6. Change history
 
+- **v0.11 (2026-10-09):** DEC-69 (UI: the librarian's view, failed requests, number of flows) and DEC-70 (pinned dependency versions) added; DEC-32 and DEC-67 carry a pointer to them. The lead lifted the documentation freeze once, for this file, `docs/design.md` (v0.6) and `docs/test-strategy.md` (v0.7), for this change only. `docs/critical-cases.md` and `docs/spec.md` were not changed.
 - **v0.10 (2026-10-06):** DEC-67 (UI tests with Playwright) and DEC-68 (`httpx2` instead of `httpx`) added; "Tooling for UI tests" and the minimal UI removed from section 5. The lead lifted the documentation freeze once, for `docs/design.md` (v0.5), `docs/test-strategy.md` (v0.6) and this file, for this change only. `docs/critical-cases.md` and `docs/spec.md` were not changed.
 - **v0.9 (2026-10-03):** DEC-66 added (finding F1); DEC-52 and DEC-62 carry a pointer to it. The bullet in section 5 saying that `docs/test-strategy.md` still describes a test-mode clock endpoint, a script-built reader pool and one concurrency test was removed: it had been wrong since test-strategy v0.3 and v0.4, and the concurrency list is brought up to date by this update. DEC-66 added to the bullet that lists decisions awaiting the lead's review. The lead lifted the documentation freeze once, for this file, `docs/design.md` (v0.4) and `docs/test-strategy.md` (v0.5), for this change only.
 - **v0.8 (2026-09-30):** DEC-65 added; DEC-58 annotated as amended by it. The lead lifted the documentation freeze once, for `docs/spec.md` (v1.5), `docs/critical-cases.md` (v0.3), this file, `docs/test-strategy.md` (v0.4) and `docs/design.md` (v0.3), for this change only.

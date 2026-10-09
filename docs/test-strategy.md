@@ -1,6 +1,6 @@
 # Test Strategy
 
-**Status:** v0.6. The account of the clock and of CLK-02 to CLK-04 corrected after DEC-65; approved as corrected. Section 3 updated after DEC-66 (2026-10-03). Sections 3 and 6 updated after DEC-67 (UI test tooling).
+**Status:** v0.7. The account of the clock and of CLK-02 to CLK-04 corrected after DEC-65; approved as corrected. Section 3 updated after DEC-66 (2026-10-03). Sections 3 and 6 updated after DEC-67 (UI test tooling). Section 3 updated after DEC-69 (2026-10-09).
 
 A short strategy for verifying the Fantasy Library against `docs/spec.md`. Decisions behind it are recorded in `docs/decision-log.md`. CI, quality gates and defect seeding are out of this version (see section 6).
 
@@ -35,7 +35,7 @@ AUTH-07 and AUTH-08 (logout and token lifetime) were added to `docs/spec.md` aft
 
 - **API tests** carry all rules and boundaries. Time-dependent boundaries (for example 09:59:59, 10:00:00, 17:00:00, 17:00:01, 20:00:00) are checked by setting the reader's clock. The two sides of a boundary differ by one second (CLK-07).
 - **CLK-07** is checked with a time that carries fractions of a second: for example, 17:00:00.9 is treated as 17:00:00 and a session start is accepted, while 17:00:01.0 is rejected.
-- **UI tests** cover only 3 to 5 end-to-end flows: login, borrowing a book, a rejection with the reason shown on the page, a grimoire session, and returning a book. UI tests do not repeat boundary checks. They run in a real browser with Playwright (DEC-67).
+- **UI tests** cover a few end-to-end flows; their number is not a limit (DEC-69): login and the catalog, borrowing a book, a rejection with the reason shown on the page, a grimoire session, returning a book, the librarian's view, a failed status and a failed catalog. UI tests do not repeat boundary checks. They run in a real browser with Playwright (DEC-67).
 - **Concurrency tests:** two simultaneous requests, exactly one succeeds. Originally planned as one test (GRM-10: two sessions for the same grimoire); in the event ten cases are needed, all in one parametrized test in `tests/test_concurrency.py`. The item-only lock first built for GRM-10 does not by itself stop one reader racing themselves across two different items, so LOAN-13, GRM-06, LOAN-02 and LOAN-12 each need their own (DEC-62). DEC-66 adds four: a level change against a borrow (LVL-05, LVL-06), the removal of a book against a borrow and of a grimoire against a session start (CAT-04), and the same loan returned twice (LOAN-07). One more case, two readers on two different grimoires, checks that the lock does not hold up unrelated items (GRM-04). All ten run on SQLite only; see the limit recorded against DEC-52 and DEC-62 in `docs/decision-log.md`.
 - **CLK-04 is checked in one application instance** (amending this section's original plan of a second instance, test mode off, started by a separate Docker Compose profile). Test mode is an environment variable read at every call (DEC-65), so a test switches it off for itself and no second instance is needed. The checks are in `tests/test_test_mode.py`.
 
@@ -99,6 +99,7 @@ The AI writes the entries from the lead's corrections, and the lead confirms the
 
 ## 7. Change history
 
+- **v0.7 (2026-10-09):** section 3: the UI flows listed after DEC-69, the number of flows no longer a limit.
 - **v0.6 (2026-10-06):** UI tests run with Playwright (DEC-67): section 3 says so, and "Tooling for UI tests" is removed from section 6.
 - **v0.5 (2026-10-03):** section 3: the list of concurrency tests brought in line with DEC-66 (ten cases instead of five).
 - **v0.4 (2026-09-30):** CLK-02 to CLK-04 and CC-49, CC-50 are no longer a gap: DEC-65 adds a strict test-mode switch and `tests/test_test_mode.py` covers them. Sections 2, 3 and 6 corrected accordingly.
