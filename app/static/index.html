@@ -75,22 +75,25 @@ function button(label, testId, onClick) {
 async function refresh() {
   // The status tells the role: a reader's succeeds, a librarian's is refused with 403 (a librarian
   // has no status). Any other answer (an expired token, a server error, no answer) leaves the role
-  // unknown: the page shows the error and offers nothing but Sign out.
+  // unknown. The catalog failing is just as bad: the page cannot show what it needs. In both cases
+  // it shows the error and offers nothing but Sign out.
   const status = await api("GET", "/me/status");
   const isReader = status.ok;
-  const roleKnown = isReader || status.status === 403;
-  $("catalog-section").hidden = !roleKnown;
-  $("status").hidden = !isReader;
-  if (!roleKnown) {
-    $("catalog").replaceChildren();
-    say(errorText(status.data));
-    countRefresh();
+  if (!isReader && status.status !== 403) {
+    failRefresh(status);
     return;
   }
   const items = await api("GET", "/items");
+  if (!items.ok) {
+    failRefresh(items);
+    return;
+  }
+
+  $("catalog-section").hidden = false;
+  $("status").hidden = !isReader;  // librarians have no status
   const catalog = $("catalog");
   catalog.replaceChildren();
-  for (const item of items.data || []) {
+  for (const item of items.data) {
     const li = document.createElement("li");
     li.dataset.testid = "item-" + item.item_id;
     li.append(`${item.title} (${item.kind}, copies: ${item.copies}) `);
@@ -102,6 +105,15 @@ async function refresh() {
     catalog.append(li);
   }
   if (isReader) showStatus(status.data);
+  countRefresh();
+}
+
+// A request the page needs failed: show why, and leave nothing to work with.
+function failRefresh(response) {
+  $("catalog-section").hidden = true;
+  $("status").hidden = true;
+  $("catalog").replaceChildren();
+  say(errorText(response.data));
   countRefresh();
 }
 

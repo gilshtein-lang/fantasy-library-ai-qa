@@ -154,6 +154,16 @@ def test_librarian_signs_in_and_sees_the_catalog_without_a_status(login_page: Lo
     assert db.query(Token).filter_by(user_id=librarian.id).count() == 1
 
 
+def expect_nothing_to_work_with(library: LibraryPage, title: str) -> None:
+    """After a failed request the page shows the error and offers nothing but Sign out."""
+    expect(library.message).to_have_text(LibraryPage.REQUEST_FAILED)
+    expect(library.catalog_heading).to_be_hidden()
+    expect(library.catalog_item(title)).to_have_count(0)
+    expect(library.catalog_buttons).to_have_count(0)
+    expect(library.status_heading).to_be_hidden()
+    expect(library.sign_out_button).to_be_visible()
+
+
 def test_failed_status_leaves_the_role_unknown_and_shows_the_error(login_page: LoginPage, db: Session) -> None:
     # UI flow 7: design.md section 8 (the page shows the reason of a failure). AUTH-02, AUTH-05.
     # When the status cannot be loaded the page does not guess the role: a reader is not taken for
@@ -161,16 +171,24 @@ def test_failed_status_leaves_the_role_unknown_and_shows_the_error(login_page: L
     # librarian, whose status is refused with 403 on purpose).
     book = make_book(db)
     reader = make_reader(db)
-    login_page.refuse_status(500, "Internal Server Error")  # a plain text, not JSON
+    login_page.fail_request("**/me/status", 500, "Internal Server Error")  # a plain text, not JSON
 
     library = login_page.open().sign_in_as(reader)
 
-    expect(library.message).to_have_text(LibraryPage.REQUEST_FAILED)
-    # Nothing to work with: no catalog row, no action, no status block. Signing out is possible.
-    expect(library.catalog_item(book.title)).to_have_count(0)
-    expect(library.catalog_buttons).to_have_count(0)
-    expect(library.status_heading).to_be_hidden()
-    expect(library.sign_out_button).to_be_visible()
+    expect_nothing_to_work_with(library, book.title)
     # Backend: the sign-in itself worked, one token for this reader.
     assert db.query(Token).filter_by(user_id=reader.id).count() == 1
 
+
+def test_failed_catalog_shows_the_error_and_nothing_to_work_with(login_page: LoginPage, db: Session) -> None:
+    # UI flow 8: design.md section 8 (the page shows the reason of a failure). AUTH-02, CAT-02.
+    # The status loads (the reader is known), the catalog does not: the page still shows the error
+    # and no status block, no buttons. Flow 1 is its pair (a reader whose catalog loads).
+    book = make_book(db)
+    reader = make_reader(db)
+    login_page.fail_request("**/items", 500, "Internal Server Error")  # a plain text, not JSON
+
+    library = login_page.open().sign_in_as(reader)
+
+    expect_nothing_to_work_with(library, book.title)
+    assert db.query(Token).filter_by(user_id=reader.id).count() == 1

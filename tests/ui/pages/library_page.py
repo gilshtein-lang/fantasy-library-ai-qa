@@ -25,6 +25,7 @@ class LibraryPage:
     START_SESSION_BUTTON = "Start session"
     RETURN_BUTTON = "Return"
     SIGN_OUT_BUTTON = "Sign out"
+    CATALOG_HEADING = "Catalog"
     # What the page says when a failed answer has no readable reason (for example a plain-text 500).
     REQUEST_FAILED = "Request failed"
     # The heading of the status block, which the page shows to a reader and hides for a librarian.
@@ -46,6 +47,10 @@ class LibraryPage:
     def catalog_buttons(self) -> Locator:
         """Every button in the catalog (Borrow, Start session): a reader's actions."""
         return self.catalog.get_by_role("button")
+
+    @property
+    def catalog_heading(self) -> Locator:
+        return self.page.get_by_role("heading", name=self.CATALOG_HEADING)
 
     @property
     def sign_out_button(self) -> Locator:
