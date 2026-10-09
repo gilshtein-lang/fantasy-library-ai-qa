@@ -24,6 +24,9 @@ class LibraryPage:
     BORROW_BUTTON = "Borrow"
     START_SESSION_BUTTON = "Start session"
     RETURN_BUTTON = "Return"
+    SIGN_OUT_BUTTON = "Sign out"
+    # What the page says when a failed answer has no readable reason (for example a plain-text 500).
+    REQUEST_FAILED = "Request failed"
     # The heading of the status block, which the page shows to a reader and hides for a librarian.
     STATUS_HEADING = "My status"
 
@@ -43,6 +46,10 @@ class LibraryPage:
     def catalog_buttons(self) -> Locator:
         """Every button in the catalog (Borrow, Start session): a reader's actions."""
         return self.catalog.get_by_role("button")
+
+    @property
+    def sign_out_button(self) -> Locator:
+        return self.page.get_by_role("button", name=self.SIGN_OUT_BUTTON)
 
     @property
     def status_heading(self) -> Locator:
@@ -80,11 +87,17 @@ class LibraryPage:
         return self.page.evaluate("[...Object.keys(localStorage), ...Object.keys(sessionStorage)]")
 
     # What a reader can do.
+    def borrow_button(self, title: str) -> Locator:
+        return self.catalog_item(title).get_by_role("button", name=self.BORROW_BUTTON)
+
+    def start_session_button(self, title: str) -> Locator:
+        return self.catalog_item(title).get_by_role("button", name=self.START_SESSION_BUTTON)
+
     def borrow(self, title: str) -> None:
-        self.catalog_item(title).get_by_role("button", name=self.BORROW_BUTTON).click()
+        self.borrow_button(title).click()
 
     def start_session(self, title: str) -> None:
-        self.catalog_item(title).get_by_role("button", name=self.START_SESSION_BUTTON).click()
+        self.start_session_button(title).click()
 
     def return_loan(self, item_id: int) -> None:
         self.loan_of_item(item_id).get_by_role("button", name=self.RETURN_BUTTON).click()

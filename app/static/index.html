@@ -23,7 +23,7 @@
 
 <main id="app" data-testid="app" hidden>
   <button id="sign-out" data-testid="sign-out">Sign out</button>
-  <section>
+  <section id="catalog-section">
     <h2>Catalog</h2>
     <ul id="catalog" data-testid="catalog"></ul>
   </section>
@@ -45,8 +45,16 @@ async function api(method, path, body) {
   const headers = {};
   if (body) headers["Content-Type"] = "application/json";
   if (token) headers["Authorization"] = "Bearer " + token;
-  const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  const data = response.status === 204 ? null : await response.json();
+  let response;
+  try {
+    response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    return { ok: false, status: 0, data: null };  // no answer at all
+  }
+  let data = null;
+  if (response.status !== 204) {
+    try { data = await response.json(); } catch { data = null; }  // an error page is not JSON
+  }
   return { ok: response.ok, status: response.status, data };
 }
 
@@ -65,10 +73,20 @@ function button(label, testId, onClick) {
 }
 
 async function refresh() {
-  // The status is asked for first: only a reader has one (GET /me/status is refused for a
-  // librarian), so it also tells whether the reader's buttons belong on the catalog rows.
+  // The status tells the role: a reader's succeeds, a librarian's is refused with 403 (a librarian
+  // has no status). Any other answer (an expired token, a server error, no answer) leaves the role
+  // unknown: the page shows the error and offers nothing but Sign out.
   const status = await api("GET", "/me/status");
   const isReader = status.ok;
+  const roleKnown = isReader || status.status === 403;
+  $("catalog-section").hidden = !roleKnown;
+  $("status").hidden = !isReader;
+  if (!roleKnown) {
+    $("catalog").replaceChildren();
+    say(errorText(status.data));
+    countRefresh();
+    return;
+  }
   const items = await api("GET", "/items");
   const catalog = $("catalog");
   catalog.replaceChildren();
@@ -83,11 +101,13 @@ async function refresh() {
     }
     catalog.append(li);
   }
-
-  $("status").hidden = !isReader;  // librarians have no status
   if (isReader) showStatus(status.data);
-  // Test hook: counts finished refreshes (a reader's and a librarian's alike), so a test can wait
-  // for the page to have rendered.
+  countRefresh();
+}
+
+// Test hook: counts finished refreshes (a reader's, a librarian's and a failed one alike), so a
+// test can wait for the page to have rendered.
+function countRefresh() {
   $("app").dataset.refreshes = String(Number($("app").dataset.refreshes || 0) + 1);
 }
 

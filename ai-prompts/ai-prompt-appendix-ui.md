@@ -10,9 +10,12 @@ data-testid hook).
 ## U1. Scope
 
 - Sources: DEC-18, DEC-32, DEC-67, docs/design.md section 8, docs/test-strategy.md section 3.
-- The UI is verified by 3 to 5 end-to-end flows. Rules and boundaries stay at the API level;
-  the page holds no rules. Adding a flow, or a check that needs a new flow, is a lead
-  decision (scope): give the facts, at most 3 options, your recommendation (core section 3).
+- The UI is verified by a few end-to-end flows; the number is not a limit (lead decision,
+  2026-10-08; DEC-32 still says 3 to 5 and needs a lift). Rules and boundaries stay at the API
+  level; the page holds no rules. A flow for a behaviour that docs/design.md section 8 describes
+  is a test decision and you take it. A change in what the page does, or a flow for something
+  design.md does not describe, is a lead decision (scope): give the facts, at most 3 options,
+  your recommendation (core section 3).
 - A check that fits inside an existing flow without changing what the flow is about is a
   test decision and you take it.
 - What the flows do not cover and the lead has already accepted is listed in the "Limit" line of
@@ -72,7 +75,11 @@ data-testid hook).
 - Include one mutant that renders a wrong element late (for example after a short setTimeout), to
   prove that negative assertions wait for the page.
 - Run them in a copy under /tmp (core section 7). Record KILLED or SURVIVED per mutant and which
-  test killed it. Restore and diff index.html to prove the repo was not touched.
+  test killed it. KILLED means an expect(...) or an assert caught it. A mutant that only makes a
+  test time out on an action (click, fill) is SURVIVED (timeout only); a flow must check what it
+  needs, for example that a button is there (expect), before it clicks. The text of the failure
+  tells them apart: "Locator expected ..." or an AssertionError is a check, "Timeout ... exceeded"
+  on an action is not. Restore and diff index.html to prove the repo was not touched.
 - A refactoring of the tests (including moving code into page objects) is proven by the same list
   run BEFORE and AFTER, with identical kill sets. Run the broad list before refactoring, not only after.
 - A mutant that survives and has no flow is either already accepted (DEC-67 Limit, say so) or a finding.

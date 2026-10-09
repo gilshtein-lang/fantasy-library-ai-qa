@@ -12,6 +12,11 @@ from tests.ui.pages.login_page import LoginPage
 
 SERVER_START_TIMEOUT_SECONDS = 10
 
+# Playwright waits 30 s by default for a click, a fill or a page load before it fails. The page here
+# answers in milliseconds, so a missing element is a defect that should fail fast. expect(...) waits
+# 5 s by default; the same limit is set for the actions.
+ACTION_TIMEOUT_MS = 5000
+
 # Chromium logs every 4xx/5xx answer of a fetch as a console error with this text. The page turns a
 # refusal into a message that the flows check, so a refusal is not a page error.
 RESOURCE_FAILURE_PREFIX = "Failed to load resource"
@@ -84,3 +89,8 @@ def sign_in(login_page: LoginPage) -> Callable[[User], LibraryPage]:
         return login_page.open().sign_in_as(user)
 
     return _sign_in
+
+
+@pytest.fixture(autouse=True)
+def short_action_timeout(page: Page) -> None:
+    page.set_default_timeout(ACTION_TIMEOUT_MS)

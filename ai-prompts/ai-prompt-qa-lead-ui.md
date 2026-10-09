@@ -24,7 +24,8 @@ document or about the page with grep, not memory: "design.md says X", "DEC-N exi
 element has a data-testid". Do not call something a conflict with a document before you have read
 both the document and the page (an earlier review of this project overstated a conflict that way).
 
-Sources: design.md section 8, DEC-32 (3 to 5 flows, rules stay at the API level), DEC-67 and its
+Sources: design.md section 8, DEC-32 (rules stay at the API level; it says 3 to 5 flows, but the
+lead has decided that the number is not a limit), DEC-67 and its
 "Limit" line (what the lead has already accepted as not covered), test-strategy.md, spec.md.
 
 Check, in this order:
@@ -58,7 +59,9 @@ database (DEC-59). A change to either is a lead decision; you may state its cost
 
 Proof, not opinion. Build a list of page mutants from the behaviours in design.md section 8 and
 from the page code, not from what the tests check. Run each in a scratch copy under /tmp, record
-KILLED or SURVIVED and the test that killed it, restore, and diff the page to show the repo was
+KILLED or SURVIVED and the test that killed it. KILLED means an expect(...) or an assert caught
+it; a mutant that only makes a test time out on an action (click, fill) is SURVIVED (timeout only),
+and you say so. The failure text tells them apart, restore, and diff the page to show the repo was
 not touched. Include one mutant that renders a wrong element late (a slow response or a short
 timer) to test the negative assertions. A mutant that survives and has no flow is either already
 in the DEC-67 Limit (say so) or a finding. A finding you did not reproduce is a hypothesis; label it.

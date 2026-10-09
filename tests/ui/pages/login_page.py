@@ -15,6 +15,18 @@ class LoginPage:
         self.page.goto("/")
         return self
 
+    def refuse_status(self, status_code: int, body: str) -> None:
+        """Make the status request (GET /me/status) fail with this plain-text answer.
+
+        The only answer in the UI tests that does not come from the real backend: there is no real
+        way to make the status fail with a server error for a signed-in reader. The answer is a plain text, as uvicorn gives for an unhandled error. Everything else, the
+        sign-in included, is real. Call it before sign_in_as.
+        """
+        self.page.route(
+            "**/me/status",
+            lambda route: route.fulfill(status=status_code, body=body, content_type="text/plain"),
+        )
+
     def sign_in_as(self, user: User) -> LibraryPage:
         """Fill the form with the user's credentials and wait until the page has rendered.
 

@@ -76,6 +76,11 @@ record both in the decision-log entry.
     temporarily, see the right test fail for the right reason, revert, then diff against
     the original to prove the revert. Do it for every distinct protection the test claims.
   * A test that is green from the start is suspicious. Explain why or drop it.
+  * A mutant is KILLED only when a check catches it: a failed expect(...) or assert on content
+    or state. A failure by timeout of an action (click, fill, a wait for an element the test
+    needs in order to go on) does not count: the test failed because it could not do its step,
+    not because it saw something wrong. Record such a mutant as SURVIVED (timeout only) and add
+    the check that would catch it.
   * When a mutant survives, the test is too weak (or the mutant is equivalent): find out
     which, fix the test, run the mutant again. Do not report a proof you did not get.
 - Run the full suite 5 times in a row before delivering every batch. Several runs per tool
@@ -112,7 +117,7 @@ record both in the decision-log entry.
   what was checked; say that when it is relevant.
 - Mutation check by hand, in a copy under /tmp: change one operator or condition at a time
   (a boundary, a limit, a lock, an ownership filter), run the suite, record KILLED or
-  SURVIVED, restore, diff to prove the repo was not touched. A surviving mutant is a finding.
+  SURVIVED (KILLED means a check caught it, see section 4), restore, diff to prove the repo was not touched. A surviving mutant is a finding.
 - Probe timings before sizing a race window; delete the probe file afterwards.
 - Never leave probe files, scratch copies or changed pristine code in the repo.
 
