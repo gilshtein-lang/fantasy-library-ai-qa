@@ -1,5 +1,5 @@
 """The login form (the page at "/" before a user signs in)."""
-from playwright.sync_api import Page
+from playwright.sync_api import Locator, Page
 
 from app.models import User
 from tests.ui.pages.library_page import LibraryPage
@@ -28,6 +28,27 @@ class LoginPage:
             lambda route: route.fulfill(status=status_code, body=body, content_type="text/plain"),
         )
 
+    @property
+    def sign_in_button(self) -> Locator:
+        return self.page.get_by_role("button", name=self.SIGN_IN_BUTTON)
+
+    @property
+    def password_field(self) -> Locator:
+        return self.page.get_by_label("Password", exact=True)
+
+    def _fill(self, login: str, password: str) -> None:
+        self.page.get_by_label("Login", exact=True).fill(login)
+        self.password_field.fill(password)
+
+    def submit_credentials(self, login: str, password: str) -> None:
+        """Fill the form and press Sign in, without waiting for the page to render.
+
+        For a sign-in that is expected to be refused: there is no refresh to wait for, so the
+        caller waits for the message with expect(...).
+        """
+        self._fill(login, password)
+        self.sign_in_button.click()
+
     def sign_in_as(self, user: User) -> LibraryPage:
         """Fill the form with the user's credentials and wait until the page has rendered.
 
@@ -38,9 +59,8 @@ class LoginPage:
         this: an empty list has no size, so it is not "visible" and the wait would time out for a
         reader with an empty catalog.
         """
-        self.page.get_by_label("Login", exact=True).fill(user.login)
-        self.page.get_by_label("Password", exact=True).fill(user.plain_password)
+        self._fill(user.login, user.plain_password)
         library = LibraryPage(self.page)
         with library.waiting_for_refresh():
-            self.page.get_by_role("button", name=self.SIGN_IN_BUTTON).click()
+            self.sign_in_button.click()
         return library

@@ -192,3 +192,38 @@ def test_failed_catalog_shows_the_error_and_nothing_to_work_with(login_page: Log
 
     expect_nothing_to_work_with(library, book.title)
     assert db.query(Token).filter_by(user_id=reader.id).count() == 1
+
+
+def test_reader_signs_out_and_the_login_form_returns(login_page: LoginPage, sign_in: Callable[[User], LibraryPage], db: Session) -> None:
+    # UI flow 9: design.md section 8 (sign out). AUTH-07 (after logout the token is gone).
+    # Flows 1 to 8 show the page after a sign-in; this one shows it going back.
+    reader = make_reader(db)
+    library = sign_in(reader)
+
+    library.sign_out()
+
+    # The message is the last thing the page does on sign-out, so the checks below see its result.
+    expect(library.message).to_have_text(LibraryPage.SIGNED_OUT)
+    expect(login_page.sign_in_button).to_be_visible()
+    expect(login_page.password_field).to_have_value("")  # it was filled at the sign-in
+    expect(library.sign_out_button).to_be_hidden()
+    expect(library.catalog_heading).to_be_hidden()
+    # Backend: the logout call reached the API and removed the token (AUTH-07).
+    assert db.query(Token).filter_by(user_id=reader.id).count() == 0
+
+
+def test_wrong_password_is_refused_with_its_reason(login_page: LoginPage, library_page: LibraryPage, db: Session) -> None:
+    # UI flow 10: design.md section 8 (errors). AUTH-03. Its pair is flow 1 (the right password).
+    # The message is the API's own text for AUTH-03; the router has it as a literal, not a constant.
+    invalid_login = "Invalid login or password"
+    reader = make_reader(db)
+
+    login_page.open().submit_credentials(reader.login, f"{reader.plain_password}-wrong")
+
+    expect(library_page.message).to_have_text(invalid_login)
+    # The page stays on the form: no catalog, and the form is still there to try again.
+    expect(login_page.sign_in_button).to_be_visible()
+    expect(library_page.catalog_heading).to_be_hidden()
+    # Backend: a refused sign-in issues no token.
+    assert db.query(Token).filter_by(user_id=reader.id).count() == 0
+

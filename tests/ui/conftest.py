@@ -78,6 +78,12 @@ def login_page(page: Page) -> LoginPage:
 
 
 @pytest.fixture
+def library_page(page: Page) -> LibraryPage:
+    """The library page object on the same browser page, for a flow that never signs in."""
+    return LibraryPage(page)
+
+
+@pytest.fixture
 def sign_in(login_page: LoginPage) -> Callable[[User], LibraryPage]:
     """Sign a user in through the login form and return the library page.
 

@@ -26,6 +26,7 @@ class LibraryPage:
     RETURN_BUTTON = "Return"
     SIGN_OUT_BUTTON = "Sign out"
     CATALOG_HEADING = "Catalog"
+    SIGNED_OUT = "Signed out"
     # What the page says when a failed answer has no readable reason (for example a plain-text 500).
     REQUEST_FAILED = "Request failed"
     # The heading of the status block, which the page shows to a reader and hides for a librarian.
@@ -92,6 +93,9 @@ class LibraryPage:
         return self.page.evaluate("[...Object.keys(localStorage), ...Object.keys(sessionStorage)]")
 
     # What a reader can do.
+    def sign_out(self) -> None:
+        self.sign_out_button.click()
+
     def borrow_button(self, title: str) -> Locator:
         return self.catalog_item(title).get_by_role("button", name=self.BORROW_BUTTON)
 
