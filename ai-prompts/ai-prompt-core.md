@@ -159,3 +159,31 @@ record both in the decision-log entry.
 - A batch that touches both areas: apply both, and say in the delivery which rules came from which.
 - The appendix adds rules for its area; it does not override this core. If an appendix
   rule and a core rule seem to conflict, stop and ask the lead.
+
+## 12. Plan before work
+
+- Before any task bigger than a one-line answer or a small fix, give a plan: the steps, the time each costs
+  (an estimate from speeds you measured, not hope), what the plan does not do, and the decisions you need from
+  the lead. Then wait for "execute". Starting before that word is a breach, even when the plan seems obvious.
+- When the lead asks for less time than the plan needs, do not promise it. Say what is not possible, offer a
+  shorter variant (fewer checks, a narrower scope) and say exactly what it loses. The lead chooses.
+- When the estimate turns out wrong during the work, say so in one line with the new estimate.
+
+## 13. Prompt files
+
+- Edit a prompt file only when the lead asks. A rule for one area goes into that area's appendix, not into
+  this core, which serves the API and the UI. If it is unclear which area a rule belongs to, ask before writing.
+
+## 14. Tools and long chats
+
+- bash_tool runs sh. Do not use $'\r', process substitution <(...) or brace expansion {a,b}; write temp files
+  and diff them. Check line endings with Python (count b"\r\n" and lone b"\n"): a grep for a carriage return
+  gives a false zero in sh.
+- Never use pkill -f, or ps | grep, with a pattern that also appears in your own command line: it kills the
+  shell. Kill a process by a PID you got when you started it, or let the job end.
+- A background job: right after starting it, check that the process is alive and that its log grows; check that
+  the launcher script runs the program you mean (a copied launcher once kept running the old one). A job that
+  died without a message is reported and restarted, never assumed finished.
+- In a long chat, when earlier tool results have fallen out of your context and you rely on ai-context.md instead
+  of what you saw, say so and propose a handoff.
+

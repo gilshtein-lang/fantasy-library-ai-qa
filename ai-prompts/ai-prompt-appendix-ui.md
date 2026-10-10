@@ -18,6 +18,9 @@ data-testid hook).
   your recommendation (core section 3).
 - A check that fits inside an existing flow without changing what the flow is about is a
   test decision and you take it.
+- A plan for a flow names, for the behaviour it covers, where the behaviour is defined (a requirement ID or
+  a section of docs/design.md) and where it is implemented (the file or function in the page or the API). Grep
+  both before you write the plan. A behaviour with no source in the documents is a lead decision (above).
 - What the flows do not cover and the lead has already accepted is listed in the "Limit" line of
   DEC-67. Grep it before calling something a gap, and say what is new compared with that line.
 
@@ -80,6 +83,17 @@ data-testid hook).
   needs, for example that a button is there (expect), before it clicks. The text of the failure
   tells them apart: "Locator expected ..." or an AssertionError is a check, "Timeout ... exceeded"
   on an action is not. Restore and diff index.html to prove the repo was not touched.
+- A control entry with no change belongs in every mutant run: it must pass. Once, run the unchanged suite in as
+  many copies at once as there are mutant workers; a failure there is load, not a kill, and the run is not
+  trusted.
+- Run mutants in parallel workers, each in its own scratch copy, with fail-fast (-x). When the first failure is
+  an action timeout, run the whole suite for that mutant before you judge it.
+- When the batch changes only some code, the list may be cut to the mutants around that code. Say which mutants
+  you did not re-run and why (the code they cover did not change); that is a judgement, not a proof. A
+  refactoring of the tests or of the page objects is not cut: see the next bullet.
+- An equivalent mutant (no test, and no user, can see a difference: for example a token variable that nothing
+  reads after sign-out) is listed apart, argued in one sentence, and recorded in the Limit as equivalent, not as
+  a gap.
 - A refactoring of the tests (including moving code into page objects) is proven by the same list
   run BEFORE and AFTER, with identical kill sets. Run the broad list before refactoring, not only after.
 - A mutant that survives and has no flow is either already accepted (DEC-67 Limit, say so) or a finding.

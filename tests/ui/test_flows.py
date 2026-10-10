@@ -39,11 +39,15 @@ def test_reader_signs_in_and_sees_the_catalog(login_page: LoginPage, db: Session
     expect(library.catalog_item(book.title)).to_contain_text(
         LibraryPage.copies_text(COPIES_BY_KIND["book"])
     )
-    # The reader's catalog has its action button (one book, one Borrow button). This is the pair
-    # of the librarian's flow 6, which asserts that a librarian's catalog has none.
+    # The book's row has its action button (one Borrow button, counted in the row, so other rows
+    # in the catalog do not matter). This is the pair of the librarian's flow 6, which asserts
+    # that a librarian's catalog has none.
     expect(library.borrow_button(book.title)).to_be_visible()
-    expect(library.catalog_buttons).to_have_count(1)
+    expect(library.row_buttons(book.title)).to_have_count(1)
     expect(library.loans).to_have_count(0)
+    expect(library.active_session).to_have_text(LibraryPage.NO_ACTIVE_SESSION)
+    # The sign-in form is gone once the reader is in (the pair of flow 9, where it comes back).
+    expect(login_page.sign_in_button).to_be_hidden()
     # The page used the token (it loaded the status) and wrote it nowhere in the browser.
     assert library.browser_storage_keys() == []
     # Backend: the sign-in through the form issued exactly one token, for this reader (as in
@@ -85,7 +89,7 @@ def test_rejection_reason_is_shown_on_the_page(sign_in: Callable[[User], Library
     expect(library.message).to_have_text(hours_rejection(OUTSIDE_HALL_HOURS))
     expect(library.loans).to_have_count(0)
     # Backend: the refusal wrote nothing, so the empty list on the page is not just hidden rows.
-    assert db.query(Loan).count() == 0
+    assert db.query(Loan).filter_by(reader_id=reader.id).count() == 0
 
 
 def test_mage_starts_a_grimoire_session(sign_in: Callable[[User], LibraryPage], db: Session) -> None:
@@ -110,7 +114,8 @@ def test_reader_returns_a_book(
     sign_in: Callable[[User], LibraryPage], client: TestClient, db: Session
 ) -> None:
     # UI flow 5: the loan is created through the API helper, the return through the page. LOAN-06
-    book = make_book(db)
+    make_book(db)  # takes item id 1, so the returned book is item 2 while its loan is loan 1:
+    book = make_book(db)  # the Return button must send the loan id, not the item id
     reader = make_reader(db, level="mage", clock_time=WITHIN_HALL_HOURS)
     borrow(client, reader, book.id)
 

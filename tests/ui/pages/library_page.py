@@ -31,6 +31,8 @@ class LibraryPage:
     REQUEST_FAILED = "Request failed"
     # The heading of the status block, which the page shows to a reader and hides for a librarian.
     STATUS_HEADING = "My status"
+    # What the session line says when the reader has no active grimoire session.
+    NO_ACTIVE_SESSION = "No active session"
 
     def __init__(self, page: Page) -> None:
         self.page = page
@@ -79,6 +81,10 @@ class LibraryPage:
     def copies_text(copies: int) -> str:
         """The copy count as a catalog row writes it."""
         return f"copies: {copies}"
+
+    def row_buttons(self, title: str) -> Locator:
+        """The buttons in the catalog row of this item (not the whole catalog: other rows may exist)."""
+        return self.catalog_item(title).get_by_role("button")
 
     def loan_of_item(self, item_id: int) -> Locator:
         """The loan row of this item (a row reads "Item <id>, due <date>")."""
