@@ -232,3 +232,12 @@ def test_wrong_password_is_refused_with_its_reason(login_page: LoginPage, librar
     # Backend: a refused sign-in issues no token.
     assert db.query(Token).filter_by(user_id=reader.id).count() == 0
 
+    # The same reader then signs in with the right password, on the same page. The refusal's
+    # message goes away: sign_in_as waits for the page to render, so the empty message is checked
+    # after the page has changed, not before it (an empty message is also true before that).
+    library = login_page.sign_in_as(reader)
+    expect(library.catalog_heading).to_be_visible()
+    expect(library.message).to_have_text("")
+    expect(login_page.sign_in_button).to_be_hidden()
+    assert db.query(Token).filter_by(user_id=reader.id).count() == 1
+
