@@ -120,7 +120,7 @@ ai_work_tools/  mutant runner and its mutant list (not part of the application)
 | `docs/critical-cases.md` | v0.3 |
 | `docs/design.md` | v0.6 |
 | `docs/test-strategy.md` | v0.7 |
-| `docs/decision-log.md` | v0.11 |
+| `docs/decision-log.md` | v0.12 |
 
 ## Known limits
 
