@@ -18,7 +18,7 @@ What the lead does:
 - writes and approves the specification (`docs/spec.md`) and the reference list of cases
   (`docs/critical-cases.md`);
 - decides everything the spec leaves open; each decision is recorded in
-  `docs/decision-log.md` (66 entries), including those where the lead overrode the AI's
+  `docs/decision-log.md` (70 entries), including those where the lead overrode the AI's
   recommendation (for example DEC-33: CLK-04 raised to Critical);
 - freezes the documents: the AI does not edit `docs/*.md` without an explicit, one-time lift;
 - reviews every batch of work and commits it.
@@ -70,8 +70,9 @@ session, status, return. Rejections show the reason the API gives.
 
 ## Quality
 
-Measured on 2026-10-04: **252 tests, all passing** (247 API-level and 5 browser flows),
-coverage of `app/` **99%** by lines and branches (one uncovered line, `app/deps.py:34`).
+Measured on 2026-10-23 (Linux, Python 3.12, Chromium; `pytest -n 2`, 79 s): **258 tests, all
+passing** (247 API-level and 11 browser flows), coverage of `app/` **99%** by lines and branches
+(one uncovered line, `app/deps.py:34`).
 Coverage shows what ran, not what was checked.
 
 | Kind | What it checks |
@@ -80,7 +81,7 @@ Coverage shows what ran, not what was checked.
 | Contract tests | responses and routes match `openapi.yaml` |
 | Concurrency tests | real threads and HTTP requests; the row locks are proven by removing them |
 | Clock and test mode | one clock, test mode is strict (DEC-58, DEC-65) |
-| UI flows (Playwright) | login, borrow, rejection reason shown, grimoire session, return |
+| UI flows (Playwright) | login and sign-out, borrow, rejection reasons, grimoire session, return, overdue mark and blocked notice, the librarian's view, failed status and catalog |
 
 CI (`.github/workflows/tests.yml`) runs the whole suite on every push and pull request.
 
@@ -91,6 +92,9 @@ python -m pip install -r requirements.txt
 python -m playwright install chromium
 python -m pytest
 ```
+
+Dependencies are pinned with `==` (DEC-70). CI runs `python -m pytest -n auto`; every worker has
+its own database.
 
 If the browser cannot be downloaded, use an installed one: `python -m pytest --browser-channel chrome`
 (or `msedge`). Skip the browser tests with `python -m pytest --ignore=tests/ui`.
@@ -107,23 +111,26 @@ tests/          API, contract, concurrency and clock tests
 tests/ui/       browser flows (Playwright)
 docs/           spec, critical cases, design, test strategy, decision log
 openapi.yaml    executable API contract
+ai_work_tools/  mutant runner and its mutant list (not part of the application)
 ```
 
 | Document | Version |
 |---|---|
 | `docs/spec.md` | v1.5 |
 | `docs/critical-cases.md` | v0.3 |
-| `docs/design.md` | v0.4 |
-| `docs/test-strategy.md` | v0.5 |
-| `docs/decision-log.md` | v0.9 |
+| `docs/design.md` | v0.6 |
+| `docs/test-strategy.md` | v0.7 |
+| `docs/decision-log.md` | v0.11 |
 
 ## Known limits
 
 - SQLite only. Docker Compose and PostgreSQL were chosen in DEC-20 but are not built; the
   locking is verified on SQLite.
-- Browser tests cover five key flows by decision (DEC-32); rules are not repeated through the page.
-- Mutation checks are done by hand, not automated.
-- `docs/design.md` section 8 and the decision log do not yet describe the web page and the UI
-  test tooling (the documents are frozen until the lead lifts the freeze).
+- Browser tests cover eleven flows (DEC-32, DEC-69: the number is not a limit); rules are not
+  repeated through the page. What the flows leave uncovered is recorded in DEC-67 and DEC-69.
+- Mutation checks are run by hand in scratch copies. A runner (`ai_work_tools/run_mutants.py`)
+  applies a list of mutants, but `ai_work_tools/mutants.json` holds only the mutants of the
+  overdue-loan flow; the earlier list was lost and is not rebuilt yet.
+- `docs/design.md` sections 9 (Docker Compose) and 10 (traceability) are still to be decided.
 - Out of scope: fines, renewals, booking ahead, automatic level changes, self-registration,
   password recovery, several time zones.
