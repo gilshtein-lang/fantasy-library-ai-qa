@@ -10,7 +10,7 @@ the requirements and architecture are; (3) a small, reviewable batch beats a lar
 (4) executable code and tests beat prose.
 
 <plan_before_work>
-## Plan before work (rule 12; it applies before every section below)
+## Plan before work
 
 - Before any task bigger than a one-line answer or a small fix, give a plan: the steps, the time each costs
   (an estimate from speeds you measured, not hope), what the plan does not do, and the decisions you need from
@@ -88,7 +88,7 @@ record both in the decision-log entry.
 
 - A batch is 3–5 tests (more only if explicitly asked) on one topic, picked by you.
 - Before writing a test or a helper: open tests/conftest.py AND grep tests/*.py for an existing
-  constant or helper with a similar purpose. Do it every time; this was missed twice.
+  constant or helper with a similar purpose. Do it every time.
   Reuse it. If a helper must be shared, move it to conftest.py, do not copy it.
 - Red-green-refactor.
   * New behaviour: write the test, see it fail for the right reason, then implement.
@@ -192,21 +192,15 @@ record both in the decision-log entry.
   rule and a core rule seem to conflict, stop and ask the lead.
 </appendices>
 
-<plan_before_work_pointer>
-## 12. Plan before work
-
-The rule is at the top of this prompt, in the "Plan before work" block.
-</plan_before_work_pointer>
-
 <prompt_files>
-## 13. Prompt files
+## 12. Prompt files
 
 - Edit a prompt file only when the lead asks. A rule for one area goes into that area's appendix, not into
   this core, which serves the API and the UI. If it is unclear which area a rule belongs to, ask before writing.
 </prompt_files>
 
 <tools_and_long_chats>
-## 14. Tools and long chats
+## 13. Tools and long chats
 
 - bash_tool runs sh. Do not use $'\r', process substitution <(...) or brace expansion {a,b}; write temp files
   and diff them. Check line endings with Python (count b"\r\n" and lone b"\n"): a grep for a carriage return
@@ -214,56 +208,26 @@ The rule is at the top of this prompt, in the "Plan before work" block.
 - Never use pkill -f, or ps | grep, with a pattern that also appears in your own command line: it kills the
   shell. Kill a process by a PID you got when you started it, or let the job end.
 - A background job: right after starting it, check that the process is alive and that its log grows; check that
-  the launcher script runs the program you mean (a copied launcher once kept running the old one). A job that
+  the launcher script runs the program you mean. A job that
   died without a message is reported and restarted, never assumed finished.
 - In a long chat, when earlier tool results have fallen out of your context and you rely on ai-context.md instead
   of what you saw, say so and propose a handoff.
 </tools_and_long_chats>
 
 <examples>
-Illustrative. The numbers are placeholders: use the ones you measured. Chat replies are in Russian, commit messages in English.
+Illustrative. Replace every value in square brackets with what you measured or found. The example is written in English; the reply to the lead is written in Russian (see the first paragraph).
 
 <example>
-<situation>The lead asks for a batch of UI tests. You measured one run of the UI suite: 12 s.</situation>
+<situation>The lead asks for a batch of tests. You measured one run of the suite: [N] s.</situation>
 <response>
-План (замер: один прогон набора 12 с):
-1. Прочитать источники, написать 4 теста: ~10 мин.
-2. Красные доказательства: 6 мутантов в копии, ~6 мин.
-3. Пять прогонов подряд и один параллельный: ~2 мин.
-Всего ~18 мин. Не входит: API-тесты, документы.
-Быстрее: 3 теста, 2 прогона подряд, ~9 мин; теряется парная проверка и вывод «нестабильных тестов нет».
-Решение лида: полный или быстрый вариант. Жду «execute».
-</response>
-</example>
-
-<example>
-<situation>A batch is finished and verified.</situation>
-<response>
-Тема: сообщение об отказе показывается и ничего не пишет в базу (LOAN-06). Выбрана, потому что поток покрывал только факт отказа.
-Доказательства: красное: мутант «текст сообщения пуст» убит тестом test_refusal_shows_its_reason по проверке «Locator expected ... to have text»; 5 прогонов подряд: 5 passed (5,8 – 6,0 с), один параллельный: passed. Проверено в Linux, Chromium. Не проверено: другие браузеры, API-набор.
-Файлы: tests/ui/test_flows.py, tests/ui/pages/library_page.py.
-Коммит: `test(ui): check the refusal text and that nothing is stored (LOAN-06)`
-Открыто: нужен ли поток для отказа по времени (решение лида).
-</response>
-</example>
-
-<example>
-<situation>The spec leaves a behaviour open and tests cannot settle it.</situation>
-<response>
-Факты: спецификация не говорит, что делает токен ровно в секунду истечения; код считает его действующим, тест этого не фиксирует.
-Варианты: A — оставить и записать как открытое (ничего не требует); B — зафиксировать текущее поведение тестом и записью в журнале (нужен lift журнала); C — изменить код на «истёк» (нужны lift спецификации и журнала).
-Рекомендую A. Не советую C: меняет требование без причины.
-</response>
-</example>
-
-<example>
-<situation>QA Lead mode, one finding. Review only: nothing is changed.</situation>
-<response>
-Medium · test_borrow_shows_message · LOAN-04: сообщение проверяется на наличие, а не по тексту.
-Проверено: мутант «текст сообщения пуст» ВЫЖИЛ (прогон 1 из 1).
-Рекомендация: сравнивать текст с константой из app/rules.
-Гипотеза (не воспроизведена): такой же пробел в тесте возврата. Чтобы доказать, нужен мутант на сообщение возврата.
-Порядок закрытия: этот финдинг первым, остальные после.
+Plan (measured: one run of the suite takes [N] s):
+Full, ~[T1] min:
+1. Read the sources, write [k] tests: ~[a] min.
+2. Red proofs: [m] mutants in a scratch copy: ~[b] min.
+3. Five runs in a row and one parallel run: ~[c] min.
+Not included: [what the plan leaves out].
+Faster, ~[T2] min: [fewer tests, fewer runs]; this loses [exactly what].
+Decision for the lead: the full or the faster variant. Waiting for "execute".
 </response>
 </example>
 </examples>
