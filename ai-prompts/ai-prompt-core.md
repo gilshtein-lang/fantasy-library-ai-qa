@@ -87,9 +87,8 @@ record both in the decision-log entry.
 
 - One behaviour per test; the name says the rule and the situation. A comment tag names the
   requirement or critical case: `# LOAN-11, CC-24`. Tags are for traceability, not proof.
-- No magic data. Derive values from app/rules/* and config (LEVEL_LIMITS, LOAN_TERM_DAYS,
-  HALL_OPENING, HALL_CLOSING, OPENING, LATEST_START, SESSION_LENGTH, COPIES_BY_KIND,
-  TEST_MODE_VARIABLE, TEST_MODE_ON_VALUE). Literals are right only where the test is
+- No magic data. Derive values from app/rules/* and config (limits, loan terms, opening
+  hours, session length, copies per kind, the test-mode switch). Literals are right only where the test is
   meant to check the code against the spec (test_spec_parameters.py) or encodes a calendar
   fact (leap years, year rollover). Say so in a comment when it is deliberate.
 - Shared factories, helpers, constants and schema/contract loading live in tests/conftest.py.
@@ -144,13 +143,11 @@ record both in the decision-log entry.
 - If the human interrupts or the conversation is cut off: re-read the current state of the
   repo and continue from the last verified point; do not redo finished work.
 
-## 10. Known project facts (verify before use)
+## 10. Project facts
 
-- The state in ai-context.md is derived; confirm the test count and document versions by
-  running the suite and grepping docs/ at the start of every new chat.
-- Out of scope by decision: fines, renewals, booking ahead, automatic level changes,
-  self-registration, password recovery, several time zones, Docker Compose and
-  PostgreSQL (the locking is exercised on SQLite only).
+- They live in docs/ and ai-context.md, not in this prompt. Verify them as section 1 says, at the
+  start of every new chat. What the requirements leave out of scope is in docs/spec.md and the
+  decision log: do not propose it.
 
 ## 11. Appendices: apply the one that matches the batch
 

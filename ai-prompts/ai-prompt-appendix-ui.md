@@ -10,8 +10,7 @@ data-testid hook).
 ## U1. Scope
 
 - Sources: DEC-18, DEC-32, DEC-67, docs/design.md section 8, docs/test-strategy.md section 3.
-- The UI is verified by a few end-to-end flows; the number is not a limit (lead decision,
-  2026-10-08; DEC-32 still says 3 to 5 and needs a lift). Rules and boundaries stay at the API
+- The UI is verified by end-to-end flows; the number is not a limit (lead decision). Rules and boundaries stay at the API
   level; the page holds no rules. A flow for a behaviour that docs/design.md section 8 describes
   is a test decision and you take it. A change in what the page does, or a flow for something
   design.md does not describe, is a lead decision (scope): give the facts, at most 3 options,
@@ -21,8 +20,9 @@ data-testid hook).
 - A plan for a flow names, for the behaviour it covers, where the behaviour is defined (a requirement ID or
   a section of docs/design.md) and where it is implemented (the file or function in the page or the API). Grep
   both before you write the plan. A behaviour with no source in the documents is a lead decision (above).
-- What the flows do not cover and the lead has already accepted is listed in the "Limit" line of
-  DEC-67. Grep it before calling something a gap, and say what is new compared with that line.
+- What the flows do not cover and the lead has already accepted is listed in the "Limit" lines of
+  the UI entries of docs/decision-log.md. Grep them before calling something a gap, and say what is
+  new compared with those lines.
 
 ## U2. Structure: Page Object Model
 
@@ -96,14 +96,14 @@ data-testid hook).
   a gap.
 - A refactoring of the tests (including moving code into page objects) is proven by the same list
   run BEFORE and AFTER, with identical kill sets. Run the broad list before refactoring, not only after.
-- A mutant that survives and has no flow is either already accepted (DEC-67 Limit, say so) or a finding.
+- A mutant that survives and has no flow is either already accepted (in a Limit line of the decision log, say so) or a finding.
 
 ## U6. Running
 
 - Full suite 5 times in a row (core section 4), and once the UI tests alone with -n 2, because CI
   runs with -n auto.
-- State where it was verified (OS, browser). Playwright is not pinned (DEC-67 Limit); do not claim
-  other browsers or other systems.
+- State where it was verified (OS, browser). Do not claim
+  other browsers or other systems than the ones you ran.
 
 ## U7. Locators
 
