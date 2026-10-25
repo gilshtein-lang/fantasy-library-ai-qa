@@ -8,6 +8,7 @@ app/static/index.html, and only when a batch needs a change in the page (for exa
 data-testid hook).
 
 <scope>
+
 ## U1. Scope
 
 - Sources: DEC-18, DEC-32, DEC-67, docs/design.md section 8, docs/test-strategy.md section 3.
@@ -24,9 +25,11 @@ data-testid hook).
 - What the flows do not cover and the lead has already accepted is listed in the "Limit" lines of
   the UI entries of docs/decision-log.md. Grep them before calling something a gap, and say what is
   new compared with those lines.
+
 </scope>
 
 <structure>
+
 ## U2. Structure: Page Object Model
 
 - Selectors, clicks, form filling and the page's readiness wait live in tests/ui/pages. Tests
@@ -38,9 +41,11 @@ data-testid hook).
   clocks goes straight to the database (DEC-59, DEC-58); the page is used only for what the test is about.
 - Before adding a page object method or a locator: open tests/ui/pages and tests/ui/conftest.py and
   grep for an existing one. Reuse it.
+
 </structure>
 
 <waiting>
+
 ## U3. Waiting and negative checks
 
 - Never time.sleep or wait_for_timeout. Use expect(...), which waits by itself.
@@ -48,16 +53,40 @@ data-testid hook).
   loaded the data, so it proves nothing on its own. Before it, wait for a positive state that
   appears only after the page has rendered what is being checked.
 - Find that state by reading app/static/index.html: what the page fills last after the action
-  (for example, the order in which refresh() fills the catalog, the loans and the session text).
+  (for example, the order in which the page fills the catalog, the loans and the session text).
   Do not guess it, and write it in the comment of the wait.
 - Do not use wait_for_load_state("networkidle") as that wait: after the first load the state has
-  already been reached and the call returns at once (a mutant with a slow /me/status survived it).
+  already been reached and the call returns at once (a mutant with a slow response survived it).
   Wait for something the page itself changes.
 - A readiness wait must not depend on the data of the test. An empty list has no size and is
   not "visible"; do not use the visibility of a list that can be empty as "the page is ready".
+
+<waiting_examples>
+
+<example>
+
+<situation>A negative check (U3): a warning must be absent.</situation>
+
+<response>
+
+```python
+# The page fills the status line last (read the page code to find the last step), so this text
+# proves the page has rendered what the negative check below is about.
+expect(page_obj.status_line).to_have_text(PageObj.READY_TEXT)
+expect(page_obj.warning).to_be_hidden()
+Without the first line the second is true before the page has loaded anything.
+```
+
+</response>
+
+</example>
+
+</waiting_examples>
+
 </waiting>
 
 <flow_checks>
+
 ## U4. What a flow checks
 
 - Content, not presence: the message text, the row's item and date, a value from app/rules
@@ -76,9 +105,11 @@ data-testid hook).
   the page or an error written to the browser console. It skips Chromium's "Failed to load
   resource" lines: the page turns a refusal (4xx) into a message that the flow checks. Do not
   weaken it and do not turn it off for a single test.
+
 </flow_checks>
 
 <mutant_proof>
+
 ## U5. Proof: page mutants
 
 - Build the list of page mutants from the behaviours in docs/design.md section 8 and from the
@@ -106,18 +137,41 @@ data-testid hook).
 - A refactoring of the tests (including moving code into page objects) is proven by the same list
   run BEFORE and AFTER, with identical kill sets. Run the broad list before refactoring, not only after.
 - A mutant that survives and has no flow is either already accepted (in a Limit line of the decision log, say so) or a finding.
+
+<mutant_examples>
+
+<example>
+
+<situation>The record of two mutants (U5).</situation>
+
+<response>
+
+```text
+M01 | label text emptied | KILLED | test_x: "Locator expected to have text"
+M02 | button renamed | SURVIVED (timeout only) | first failure "Timeout 5000ms exceeded" on click, whole suite run, no check failed. Finding: the flow does not expect the button before clicking; add expect(...), then run the mutant again.
+```
+
+</response>
+
+</example>
+
+</mutant_examples>
+
 </mutant_proof>
 
 <running>
+
 ## U6. Running
 
 - Full suite 5 times in a row (core section 4), and once the UI tests alone with -n 2, because CI
   runs with -n auto.
 - State where it was verified (OS, browser). Do not claim
   other browsers or other systems than the ones you ran.
+
 </running>
 
 <locators>
+
 ## U7. Locators
 
 - Order of preference: (1) what a reader sees: get_by_role, get_by_label, get_by_text; (2) get_by_test_id,
@@ -129,9 +183,32 @@ data-testid hook).
 - The names and text shapes the page writes ("Borrow", "Item <id>,", "copies: N") live in the page
   object as constants or small methods, one place for each. A test never contains them. Locators
   by text tie the tests to the page language; this rule keeps the cost of a change to one file.
+
+<locator_examples>
+
+<example>
+
+<situation>A locator (U7): a row found by what the user sees.</situation>
+
+<response>
+
+```python
+# Good: a role inside a test-id container, the row found by its title.
+self.page.get_by_test_id("items").get_by_role("listitem").filter(has_text=title)
+# Forbidden: position and tag chains tie the test to the layout.
+self.page.locator("ul > li:nth-child(2) span")
+```
+
+</response>
+
+</example>
+
+</locator_examples>
+
 </locators>
 
 <fixtures_and_python>
+
 ## U8. Fixtures and Python standards
 
 - Creating a page object, and any precondition several flows repeat (signing in), is a fixture in
@@ -142,7 +219,7 @@ data-testid hook).
 - No time.sleep or wait_for_timeout anywhere in tests/ui, fixtures included. A server start is
   awaited with an Event that the server sets, not polled.
 - State of the page is checked with expect(...), not with a raw assert. Reading a value is allowed
-  only to take a baseline inside a wait helper (for example the refresh counter).
+  only to take a baseline inside a wait helper (for example a counter the page raises after each update).
 - Waiting for the network: networkidle is useless here (U3). page.expect_response returns when the
   answer arrives, which is before the page has rendered it; it was not tried in this project, so
   follow it with an expect(...) on the page and prove it with a late-render mutant (U5).
@@ -153,37 +230,5 @@ data-testid hook).
 - Not applied here, and not a defect: browser storage_state and API seeding through page.request. The
   page keeps its token in memory only (design.md section 8), so a stored session cannot carry
   over; setup goes straight to the database (DEC-59). A change to either is a lead decision.
+
 </fixtures_and_python>
-
-<examples>
-Illustrative. Names are neutral placeholders; use the page objects of the project.
-
-<example>
-<situation>A negative check (U3): the notice must be absent for a reader with no loans.</situation>
-<code>
-# The page fills the session line last (read refresh() in the page), so this text proves the page
-# has rendered what the negative check below is about.
-expect(library.session_line).to_have_text(LibraryPage.NO_SESSION_TEXT)
-expect(library.blocked_notice).to_be_hidden()
-</code>
-<why>Without the first line the second is true before the page loaded anything.</why>
-</example>
-
-<example>
-<situation>A locator (U7): a row found by what the reader sees.</situation>
-<code>
-# Good: a role inside a test-id container, the row found by its title.
-self.page.get_by_test_id("loans").get_by_role("listitem").filter(has_text=title)
-# Forbidden: position and tag chains tie the test to the layout.
-self.page.locator("ul > li:nth-child(2) span")
-</code>
-</example>
-
-<example>
-<situation>The record of two mutants (U5).</situation>
-<response>
-M07 | status text emptied | KILLED | test_reader_signs_in: "Locator expected to have text"
-M12 | borrow button renamed | SURVIVED (timeout only) | first failure "Timeout 5000ms exceeded" on click, whole suite run, no check failed. Finding: the flow does not expect the button before clicking; add expect(...), then run the mutant again.
-</response>
-</example>
-</examples>
