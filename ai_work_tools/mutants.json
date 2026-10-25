@@ -1,0 +1,11 @@
+[
+  {"id": "M20",  "file": "app/static/index.html", "old": "${loan.overdue ? \" (overdue)\" : \"\"}", "new": "${\"\"}", "note": "overdue mark never shown"},
+  {"id": "M20a", "file": "app/static/index.html", "old": "${loan.overdue ? \" (overdue)\" : \"\"}", "new": "${!loan.overdue ? \" (overdue)\" : \"\"}", "note": "overdue mark inverted"},
+  {"id": "M21",  "file": "app/static/index.html", "old": "${loan.overdue ? \" (overdue)\" : \"\"}", "new": "${\" (overdue)\"}", "note": "overdue mark on every loan"},
+  {"id": "M21a", "file": "app/static/index.html", "old": "loan.overdue ? \" (overdue)\" : \"\"", "new": "loan.overdue ? \" (late)\" : \"\"", "note": "overdue mark text changed"},
+  {"id": "M22",  "file": "app/static/index.html", "old": "$(\"blocked\").hidden = !data.blocked;", "new": "$(\"blocked\").hidden = true;", "note": "blocked notice never shown"},
+  {"id": "M23",  "file": "app/static/index.html", "old": "$(\"blocked\").hidden = !data.blocked;", "new": "$(\"blocked\").hidden = false;", "note": "blocked notice always shown"},
+  {"id": "M23a", "file": "app/static/index.html", "old": "$(\"blocked\").hidden = !data.blocked;", "new": "$(\"blocked\").hidden = !!data.blocked;", "note": "blocked notice inverted"},
+  {"id": "M23b", "file": "app/static/index.html", "old": "You are blocked: you have an overdue loan.", "new": "You are blocked.", "note": "blocked notice text changed"},
+  {"id": "M23c", "file": "app/static/index.html", "old": "$(\"blocked\").hidden = !data.blocked;", "new": "$(\"blocked\").hidden = data.open_loans.length === 0;", "note": "notice shown for any open loan, not only an overdue one"}
+]
