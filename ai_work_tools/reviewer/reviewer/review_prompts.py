@@ -14,7 +14,7 @@ from pathlib import Path
 
 PROMPT_FILES = ("ai-prompt-core.md", "ai-prompt-appendix-ui.md", "ai-prompt-qa-lead-ui.md")
 
-SEARCH_DIRS = (".", "ai_work_tools", "ai_work_tools/prompts", "prompts", "docs")
+SEARCH_DIRS = (".", "ai-prompts", "docs")
 
 
 def preamble(max_test_runs: int, max_mutant_runs: int, max_mutants_per_run: int, max_steps: int, max_minutes: float) -> str:

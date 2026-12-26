@@ -85,6 +85,36 @@ Coverage shows what ran, not what was checked.
 
 CI (`.github/workflows/tests.yml`) runs the whole suite on every push and pull request.
 
+## The reviewer agent
+
+`ai_work_tools/reviewer/` holds a program that does the "QA Lead" review of the UI tests
+without a human in the chat. It reads the repository, runs the UI tests and page mutants in
+scratch copies, and writes a report: a verdict (APPROVED / NEEDS REVISION / REJECTED), findings
+with severity, and what it did not verify. It belongs to the working process, not to the
+application.
+
+- It follows the project's own prompts (`ai-prompt-core.md`, `ai-prompt-appendix-ui.md`,
+  `ai-prompt-qa-lead-ui.md`, read from `ai-prompts/` at run time).
+- It cannot change the repository: it has no tool that writes to it and no tool that runs an
+  arbitrary command; files such as `.env`, keys and `.git` are denied. Tests and mutants run
+  only in scratch copies.
+- It has budgets for steps, minutes and tokens. Exit codes: 0 APPROVED, 1 NEEDS REVISION or
+  REJECTED, 2 bad setup, 3 the review did not finish.
+- The "Run facts" section of the report is written by the program from the real results of the
+  test and mutant runs, not by the model. A warning is added when the report names results that
+  no run produced.
+
+```
+python ai_work_tools/reviewer/review_ui.py --dry-run   # no model call
+python ai_work_tools/reviewer/review_ui.py             # needs ANTHROPIC_API_KEY
+```
+
+A real run needs the `anthropic` package (not in `requirements.txt`). Verified: the tools, the
+path protection, the budgets, the report and the API client, with a scripted stand-in model and
+a local stub of the API. Not verified: the agent has not been run with a real model, so the
+quality of its reviews is unknown; it was tried on Linux only. It is the same model family that
+wrote the tests, so its review is not an independent check.
+
 ## Run it
 
 ```
@@ -111,7 +141,7 @@ tests/          API, contract, concurrency and clock tests
 tests/ui/       browser flows (Playwright)
 docs/           spec, critical cases, design, test strategy, decision log
 openapi.yaml    executable API contract
-ai_work_tools/  mutant runner and its mutant list (not part of the application)
+ai_work_tools/  mutant runner, its mutant list and the reviewer agent (not part of the application)
 ```
 
 | Document | Version |
@@ -131,6 +161,8 @@ ai_work_tools/  mutant runner and its mutant list (not part of the application)
 - Mutation checks are run by hand in scratch copies. A runner (`ai_work_tools/run_mutants.py`)
   applies a list of mutants, but `ai_work_tools/mutants.json` holds only the mutants of the
   overdue-loan flow; the earlier list was lost and is not rebuilt yet.
+- The reviewer agent (`ai_work_tools/reviewer/`) has not been run with a real model yet. A real
+  run needs Linux or macOS (WSL on Windows); Windows was not tried.
 - `docs/design.md` sections 9 (Docker Compose) and 10 (traceability) are still to be decided.
 - Out of scope: fines, renewals, booking ahead, automatic level changes, self-registration,
   password recovery, several time zones.

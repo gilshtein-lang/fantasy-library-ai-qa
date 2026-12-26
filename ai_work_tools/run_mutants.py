@@ -87,7 +87,8 @@ def failures(output: str) -> list[tuple[str, str]]:
 
 
 def is_check(text: str) -> bool:
-    return any(marker in text for marker in CHECK_MARKERS)
+    # A plain `assert x == y` shows as "E   assert ..." in the short traceback, without the word AssertionError.
+    return any(marker in text for marker in CHECK_MARKERS) or re.search(r"^E\s+assert\b", text, re.MULTILINE) is not None
 
 
 def classify(output: str, code: int) -> tuple[str, str]:
